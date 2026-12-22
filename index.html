@@ -1,0 +1,2027 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Мой Бюджет — Личные финансы</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            bg: '#0B0F19',
+            card: '#111827',
+            card2: '#161F30',
+            border: '#1F2937',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      background-color: #0B0F19;
+      color: #F3F4F6;
+      font-family: 'Inter', system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #0B0F17; }
+    ::-webkit-scrollbar-thumb { background: #1F2937; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #374151; }
+    /* Table sticky helpers */
+    .sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 10;
+      background-color: #111827;
+    }
+    .sticky-col-head {
+      position: sticky;
+      left: 0;
+      z-index: 20;
+      background-color: #161E2E;
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .fade-in { animation: fadeIn 0.18s ease-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="bg-bg text-gray-100 min-h-screen flex flex-col lg:flex-row overflow-x-hidden pb-20 lg:pb-0">
+
+  <!-- Desktop Sidebar -->
+  <aside class="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-card border-r border-border z-30">
+    <div class="p-5 flex items-center gap-3 border-b border-border">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </div>
+      <div>
+        <div class="font-bold text-base tracking-tight text-white">Мой Бюджет</div>
+        <div id="syncStatusSide" class="text-[11px] text-gray-400 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span> Локальный режим
+        </div>
+        <div id="lastUpdatedSide" class="text-[10px] text-gray-500 flex items-center gap-1 mt-1 tabular"></div>
+      </div>
+    </div>
+
+    <nav id="desktopNav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
+
+    <div class="p-3 border-t border-border space-y-2">
+      <button onclick="openQuickAddModal()" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold text-sm flex items-center justify-center gap-2 transition shadow-lg shadow-emerald-500/20">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+        Добавить операцию
+      </button>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="exportJSON()" class="py-2 px-2.5 rounded-lg bg-card2 hover:bg-gray-800 border border-border text-xs text-gray-300 transition flex items-center justify-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          Экспорт
+        </button>
+        <label class="py-2 px-2.5 rounded-lg bg-card2 hover:bg-gray-800 border border-border text-xs text-gray-300 transition flex items-center justify-center gap-1.5 cursor-pointer">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+          Импорт
+          <input type="file" accept=".json" class="hidden" onchange="importJSON(event)" />
+        </label>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Content Wrapper -->
+  <div class="flex-1 lg:pl-64 flex flex-col min-w-0">
+    <!-- Top Header -->
+    <header class="sticky top-0 z-20 bg-bg/90 backdrop-blur-md border-b border-border px-4 lg:px-6 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="lg:hidden w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V7m0 10v1"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 id="pageTitle" class="text-base sm:text-lg font-bold text-white truncate">Дашборд / Баланс-Поток</h1>
+          <div id="lastUpdatedHeader" class="text-[11px] text-gray-400 flex items-center gap-1 tabular truncate"></div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <!-- Year Switcher -->
+        <div class="inline-flex rounded-xl bg-card border border-border p-1">
+          <button id="btnYear2026" onclick="switchYear('2026')" class="px-3 py-1 rounded-lg text-xs sm:text-sm font-semibold transition">2026</button>
+          <button id="btnYear2027" onclick="switchYear('2027')" class="px-3 py-1 rounded-lg text-xs sm:text-sm font-semibold transition">2027</button>
+        </div>
+
+        <!-- Auth / Sync Button -->
+        <button id="authHeaderBtn" onclick="openAuthModal()" class="px-3 py-1.5 rounded-xl bg-card2 hover:bg-gray-800 border border-border text-xs sm:text-sm font-medium text-gray-200 flex items-center gap-2 transition">
+          <span id="authDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="authLabel" class="hidden sm:inline">Войти / Синхр.</span>
+          <span class="sm:hidden">Облако</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Dynamic Tab Content -->
+    <main id="mainContent" class="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto space-y-6 fade-in"></main>
+  </div>
+
+  <!-- Mobile Floating Action Button (+) -->
+  <button onclick="openQuickAddModal()" aria-label="Добавить операцию" class="lg:hidden fixed right-4 bottom-20 z-30 w-14 h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-gray-950 shadow-xl shadow-emerald-500/30 flex items-center justify-center transition">
+    <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+  </button>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav id="mobileNav" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur-md border-t border-border grid grid-cols-6 px-1 py-1.5"></nav>
+
+  <!-- Modal Container -->
+  <div id="modalOverlay" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
+    <div id="modalBox" class="bg-card border border-border rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl p-5 sm:p-6 fade-in"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-16 right-4 z-50 space-y-2 pointer-events-none"></div>
+
+  <!-- Main Application Script (ES Module with Firebase v11.6.1) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      signInAnonymously,
+      signInWithCustomToken,
+      onAuthStateChanged,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithEmailAndPassword,
+      createUserWithEmailAndPassword,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      setDoc,
+      onSnapshot
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // CONSTANTS & PRELOADED 2026 DATA
+    // =========================================================================
+    const MONTHS = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
+    const MONTHS_FULL = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+
+    const DEFAULT_CATEGORIES = [
+      "Продукты", "Квартплата", "Транспорт", "Для дома", "Eat out", "Красота",
+      "Одежда/ обувь/ косметика", "Тусовки", "Досуг", "Лечение/ Аптеки", "Подарки",
+      "Обслуживание карт", "Мобильная связь/ интернет/ подписки", "Яндекс.музыка",
+      "Фитнес", "Инвестиции", "Иное"
+    ];
+
+    const DEFAULT_INCOME_PLAN_2026 = [0, 250000, 250000, 250000, 250000, 250000, 250000, 250000, 250000, 250000, 250000, 250000];
+
+    const DEFAULT_INCOMES_2026 = [
+      { dominant: 33333.13, cashback: 0, other: 0, comment: "" },
+      { dominant: 282455.87, cashback: 878.58, other: 500, comment: "" },
+      { dominant: 237782.29, cashback: 1338.54, other: 0, comment: "" },
+      { dominant: 315359.14, cashback: 2450, other: 551, comment: "" },
+      { dominant: 190203.36, cashback: 1419.25, other: 15.97, comment: "командировочные" },
+      { dominant: 190876.15, cashback: 1566.52, other: 0, comment: "" },
+      { dominant: 400010.73, cashback: 121, other: 213.29, comment: "командировочные" },
+      { dominant: 195573.18, cashback: 2907.68, other: 7003.08, comment: "" },
+      { dominant: 231272.16, cashback: 912, other: 28.02, comment: "" },
+      { dominant: 353856.95, cashback: 1321.64, other: 0, comment: "" },
+      { dominant: 146112.07, cashback: 0, other: 88, comment: "" },
+      { dominant: 153618.03, cashback: 0, other: 48000, comment: "" }
+    ];
+
+    const DEFAULT_ACCRUED_SALARY_2026 = [
+      250000, 249999, 250000, 250359.58, 190876.15, 249651.36,
+      250000, 255606.11, 245438.81, 306653.27, 18434.25, 153618.03
+    ];
+
+    const DEFAULT_EXPENSE_PLAN_2026 = [
+      [3000,0,0,6000,3000,1650,0,3000,1000,600,0,0,0,1299,0,0,0],
+      [7000,5000,6000,1000,6000,1690,10500,10000,10000,600,5000,299,550,0,0,5000,0],
+      [7000,5000,25000,1000,6000,1690,20000,10000,10000,600,15000,299,550,0,0,5000,0],
+      [7000,5000,30000,1000,6000,1690,10000,10000,10000,600,5000,299,839,0,0,5000,0],
+      [8000,5000,6000,1000,6000,1900,5000,10000,10000,600,3500,299,839,0,0,5000,0],
+      [8000,5000,6000,1000,6000,1900,0,10000,10000,600,3500,299,839,0,0,5000,0],
+      [8000,5000,6000,1000,6000,1900,30000,10000,10000,600,3000,299,839,0,0,5000,0],
+      [8000,5000,6000,1000,6000,1900,5000,10000,10000,600,15000,299,839,0,0,5000,0],
+      [8000,5000,6000,1000,6000,1900,5000,10000,10000,600,5000,299,839,0,0,5000,0],
+      [8000,5000,6000,1000,6000,1900,5000,10000,10000,600,5000,299,839,0,0,5000,0],
+      [8000,5000,6000,1000,6000,1900,5000,10000,10000,600,5000,299,839,0,0,5000,0],
+      [8000,5000,25000,1000,6000,1900,5000,10000,10000,600,20000,299,839,0,0,5000,0]
+    ];
+
+    const DEFAULT_EXPENSES_2026 = [
+      [2384.4,0,0,5776,1091.01,1521,1223,900,1520,977,4990,299,540,1299,0,0,0],
+      [6447.3,5000,6281.62,1936.4,6267,1690,10455,8303.96,9239.88,0,6400,299,50,0,0,5000,13400],
+      [6418.61,8622,22709.21,495,2433,4463,31517,9784.96,10536,745,13288,299,899,0,0,5000,13400],
+      [6755,9000,32028.83,2528,3884,1690,21097,13419.98,10066,1481,20500,299,540,0,0,5000,12371],
+      [8351.24,0,9826.99,676,4771.71,1890,0,20944.96,14572,375,7646,299,540,0,0,5000,2405],
+      [6024.82,5000,5721.75,484,3736,1690,0,15229.12,16649,0,5740,299,553,0,0,5000,2700],
+      [3693.4,696.95,2153.7,0,2319.99,3161,30159,9280,10518,1483,17056,0,739,0,1600,5000,19300],
+      [6241.28,5000,6079.71,1342,7040,1690,0,17503.73,23010,241,28619,299,938,0,1600,5000,164913],
+      [7312.32,7323.55,8017.5,1554,6110,1690,4862,13347.98,18050,0,3000,299,548,0,6478.46,5000,163980],
+      [9679.66,5000,4149.05,1193,4523,1890,0,17944.13,13370,0,287,299,499,0,0,205000,32783],
+      [7264.7,7012.18,24184.16,2741,8723,2290,14260,16463.97,17480,2345,7006,0,499,0,0,5000,55734],
+      [6768.99,5616.11,12728.56,1776,1478,4790,9158,32790,14891.18,4247,7413,0,499,0,16000,5000,25000]
+    ];
+
+    const DEFAULT_EXPENSE_COMMENTS_2026 = [
+      "", "танцы", "танцы 32 занятия", "Для велика+танцы", "ремонт велосипеда",
+      "АКБ+клубника", "танцы", "на кофемашину + парогенератор+планшет",
+      "ставки+павербанк", "часы + для перелетов", "", "Телефон"
+    ];
+
+    const DEFAULT_REIMBURSEMENTS_2026 = [
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [268,0,3381.84,0,500,0,0,0,1760,0,0,0,0,0,0,0,0],
+      [0,0,200,0,0,0,0,0,0,0,1000,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,6975,0,0,12985,0,0,0,0,0,0],
+      [0,0,119.42,0,0,0,0,0,1310,0,0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,6450,0,0,0,0,0,0,0,0,500],
+      [0,0,0,0,0,0,0,0,0,0,12792,0,0,0,0,0,0],
+      [300,0,0,0,0,0,0,1009,8400,0,12960,0,0,0,0,0,0],
+      [0,0,194.13,0,0,0,0,0,1980.8,0,0,0,0,0,0,0,39000],
+      [10,0,250.84,0,0,0,0,5825,5750,0,0,0,0,0,0,200000,10000],
+      [0,0,0,0,414,0,8375,2050,2550.76,0,0,0,0,0,0,0,0],
+      [0,0,0,0,0,250,0,2000,1800,0,0,0,0,0,0,0,5225]
+    ];
+
+    const DEFAULT_PROJECTS_PLAN_2026 = [0, 0, 0, 90000, 0, 0, 150000, 0, 0, 250000, 0, 0];
+
+    const DEFAULT_PROJECTS_2026 = [
+      // Месяц 3 (Апрель, Турция)
+      { id: "p1", month: 3, category: "Билеты от/до Турции", currencyAmount: 0, rate: 1, rubAmount: 33652.59, reimbursement: 0, comment: "Турция" },
+      { id: "p2", month: 3, category: "Тур", currencyAmount: 0, rate: 1, rubAmount: 46975, reimbursement: 0, comment: "Турция" },
+      { id: "p3", month: 3, category: "Eat out", currencyAmount: 0, rate: 1, rubAmount: 9741.65, reimbursement: 0, comment: "Турция" },
+      { id: "p4", month: 3, category: "телефон", currencyAmount: 0, rate: 1, rubAmount: 531.98, reimbursement: 0, comment: "Турция" },
+      { id: "p5", month: 3, category: "Жилье", currencyAmount: 0, rate: 1, rubAmount: 6706.86, reimbursement: 5031, comment: "Турция" },
+      { id: "p6", month: 3, category: "Рестораны", currencyAmount: 0, rate: 1, rubAmount: 2370, reimbursement: 0, comment: "Турция" },
+      // Месяц 4 (Май, Питер)
+      { id: "p7", month: 4, category: "Дорога", currencyAmount: 0, rate: 1, rubAmount: 8096.3, reimbursement: 0, comment: "Питер" },
+      { id: "p8", month: 4, category: "Проживание", currencyAmount: 0, rate: 1, rubAmount: 2700, reimbursement: 1551, comment: "Питер" },
+      { id: "p9", month: 4, category: "Транспорт", currencyAmount: 0, rate: 1, rubAmount: 390, reimbursement: 0, comment: "Питер" },
+      { id: "p10", month: 4, category: "Рестораны", currencyAmount: 0, rate: 1, rubAmount: 6388, reimbursement: 0, comment: "Питер" },
+      { id: "p11", month: 4, category: "Развлечения", currencyAmount: 0, rate: 1, rubAmount: 2649, reimbursement: 0, comment: "Питер" },
+      { id: "p12", month: 4, category: "Eat out", currencyAmount: 0, rate: 1, rubAmount: 2870.97, reimbursement: 0, comment: "Питер" },
+      { id: "p13", month: 4, category: "Продукты", currencyAmount: 0, rate: 1, rubAmount: 579.98, reimbursement: 0, comment: "Питер" },
+      { id: "p14", month: 4, category: "Другое", currencyAmount: 0, rate: 1, rubAmount: 100, reimbursement: 0, comment: "Питер" },
+      // Месяц 5 (Июнь)
+      { id: "p15", month: 5, category: "Алко", currencyAmount: 0, rate: 1, rubAmount: 5792.49, reimbursement: 2550.95, comment: "Июнь" },
+      { id: "p16", month: 5, category: "Табаки", currencyAmount: 0, rate: 1, rubAmount: 1300, reimbursement: 0, comment: "Июнь" },
+      { id: "p17", month: 5, category: "инвентарь", currencyAmount: 0, rate: 1, rubAmount: 240, reimbursement: 0, comment: "Июнь" },
+      { id: "p18", month: 5, category: "Продукты", currencyAmount: 0, rate: 1, rubAmount: 5250.77, reimbursement: 1600, comment: "Июнь" },
+      { id: "p19", month: 5, category: "Непредвиденное", currencyAmount: 0, rate: 1, rubAmount: 5000, reimbursement: 0, comment: "Трактор" },
+      { id: "p20", month: 5, category: "Развлечения", currencyAmount: 0, rate: 1, rubAmount: 1500, reimbursement: 0, comment: "катер" },
+      // Месяц 6 (Июль, Нижний Новгород + Марокко)
+      { id: "p21", month: 6, category: "ж/д Билеты", currencyAmount: 0, rate: 1, rubAmount: 6717.9, reimbursement: 0, comment: "Нижний новгород" },
+      { id: "p22", month: 6, category: "Тур", currencyAmount: 0, rate: 1, rubAmount: 111844.45, reimbursement: 0, comment: "Марокко" },
+      { id: "p23", month: 6, category: "Авиабилеты", currencyAmount: 0, rate: 1, rubAmount: 84658, reimbursement: 0, comment: "Марокко" },
+      { id: "p24", month: 6, category: "Продукты", currencyAmount: 0, rate: 1, rubAmount: 829.96, reimbursement: 0, comment: "НН" },
+      { id: "p25", month: 6, category: "Транспорт", currencyAmount: 0, rate: 1, rubAmount: 1456.5, reimbursement: 0, comment: "НН" },
+      { id: "p26", month: 6, category: "Проживание", currencyAmount: 0, rate: 1, rubAmount: 2500, reimbursement: 0, comment: "НН" },
+      { id: "p27", month: 6, category: "Симка", currencyAmount: 0, rate: 1, rubAmount: 525.25, reimbursement: 0, comment: "Марокко" },
+      { id: "p28", month: 6, category: "Кальянная", currencyAmount: 0, rate: 1, rubAmount: 2517, reimbursement: 0, comment: "НН" },
+      { id: "p29", month: 6, category: "Наличка", currencyAmount: 0, rate: 1, rubAmount: 20000, reimbursement: 0, comment: "Марокко" },
+      { id: "p30", month: 6, category: "Eat out", currencyAmount: 0, rate: 1, rubAmount: 9057, reimbursement: 0, comment: "НН" },
+      { id: "p31", month: 6, category: "Такси", currencyAmount: 0, rate: 1, rubAmount: 2096, reimbursement: 0, comment: "Марокко" },
+      // Месяц 7 (Август, Петрозаводск/Кижи)
+      { id: "p32", month: 7, category: "ж/д Билеты", currencyAmount: 0, rate: 1, rubAmount: 12273.2, reimbursement: 0, comment: "Петрозаводск" },
+      { id: "p33", month: 7, category: "Проживание", currencyAmount: 0, rate: 1, rubAmount: 7000, reimbursement: 2000, comment: "Петрозаводск" },
+      { id: "p34", month: 7, category: "Рестораны", currencyAmount: 0, rate: 1, rubAmount: 6497, reimbursement: 0, comment: "Петрозаводск" },
+      { id: "p35", month: 7, category: "Продукты", currencyAmount: 0, rate: 1, rubAmount: 589.96, reimbursement: 0, comment: "Петрозаводск" },
+      { id: "p36", month: 7, category: "Экскурсии", currencyAmount: 0, rate: 1, rubAmount: 15100, reimbursement: 7550, comment: "Кижи" },
+      { id: "p37", month: 7, category: "Eat out", currencyAmount: 0, rate: 1, rubAmount: 642, reimbursement: 0, comment: "Петрозаводск" },
+      { id: "p38", month: 7, category: "Аптека", currencyAmount: 0, rate: 1, rubAmount: 333, reimbursement: 0, comment: "Петрозаводск" },
+      { id: "p39", month: 7, category: "Баня", currencyAmount: 0, rate: 1, rubAmount: 5500, reimbursement: 0, comment: "Петрозаводск" },
+      { id: "p40", month: 7, category: "Одежда", currencyAmount: 0, rate: 1, rubAmount: 924, reimbursement: 0, comment: "Петрозаводск" },
+      { id: "p41", month: 7, category: "Кальян", currencyAmount: 0, rate: 1, rubAmount: 1200, reimbursement: 0, comment: "Петрозаводск" },
+      // Месяц 8 (Сентябрь, Челябинск)
+      { id: "p42", month: 8, category: "Билеты", currencyAmount: 0, rate: 1, rubAmount: 17737, reimbursement: 0, comment: "Челябинск" },
+      { id: "p43", month: 8, category: "Транспорт", currencyAmount: 0, rate: 1, rubAmount: 264, reimbursement: 0, comment: "Челябинск" },
+      { id: "p44", month: 8, category: "Проживание", currencyAmount: 0, rate: 1, rubAmount: 4149.7, reimbursement: 0, comment: "Челябинск" },
+      { id: "p45", month: 8, category: "Сувениры", currencyAmount: 0, rate: 1, rubAmount: 1390, reimbursement: 0, comment: "Челябинск" },
+      { id: "p46", month: 8, category: "Рестораны/кафе", currencyAmount: 0, rate: 1, rubAmount: 16706.4, reimbursement: 0, comment: "Челябинск" },
+      { id: "p47", month: 8, category: "Продукты", currencyAmount: 0, rate: 1, rubAmount: 296.57, reimbursement: 0, comment: "Челябинск" },
+      { id: "p48", month: 8, category: "Развлечения", currencyAmount: 0, rate: 1, rubAmount: 1730, reimbursement: 0, comment: "Тикет на хоккей" },
+      { id: "p49", month: 8, category: "Такси", currencyAmount: 0, rate: 1, rubAmount: 1309, reimbursement: 0, comment: "от аэропорта до дома" },
+      // Месяц 9 (Октябрь, Япония)
+      { id: "p50", month: 9, category: "Авиабилеты", currencyAmount: 0, rate: 1, rubAmount: 81951, reimbursement: 0, comment: "Япония" },
+      { id: "p51", month: 9, category: "ж/д Билеты", currencyAmount: 0, rate: 1, rubAmount: 6500, reimbursement: 0, comment: "Япония" },
+      { id: "p52", month: 9, category: "Визы, страховки", currencyAmount: 0, rate: 1, rubAmount: 2019, reimbursement: 161, comment: "Япония" },
+      { id: "p53", month: 9, category: "Проживание", currencyAmount: 0, rate: 1, rubAmount: 100627.93, reimbursement: 0, comment: "Япония" },
+      { id: "p54", month: 9, category: "Еда", currencyAmount: 0, rate: 1, rubAmount: 4753, reimbursement: 0, comment: "Япония" },
+      { id: "p55", month: 9, category: "Экскурсии", currencyAmount: 0, rate: 1, rubAmount: 2500, reimbursement: 0, comment: "Музей Чичу+Бенессе" },
+      { id: "p56", month: 9, category: "Футбол", currencyAmount: 0, rate: 1, rubAmount: 2400, reimbursement: 0, comment: "билет на Токио" },
+      { id: "p57", month: 9, category: "Скай три", currencyAmount: 0, rate: 1, rubAmount: 2000, reimbursement: 0, comment: "Япония" },
+      { id: "p58", month: 9, category: "Автобус Кавагучико", currencyAmount: 0, rate: 1, rubAmount: 2500, reimbursement: 0, comment: "Япония" },
+      { id: "p59", month: 9, category: "Такси", currencyAmount: 0, rate: 1, rubAmount: 1524, reimbursement: 0, comment: "Япония" },
+      { id: "p60", month: 9, category: "Наличка", currencyAmount: 0, rate: 1, rubAmount: 204538.59, reimbursement: 578.33, comment: "Япония" },
+      // Месяц 11 (Декабрь, Килиманджаро)
+      { id: "p61", month: 11, category: "ТУР на февраль Кили", currencyAmount: 0, rate: 1, rubAmount: 21130, reimbursement: 0, comment: "Аванс за тур" }
+    ];
+
+    const DEFAULT_ACCOUNTS = [
+      { id: "acc1", name: "На карте Тинькофф", type: "card", invested: 53054.93, interest: 0, rate: 0 },
+      { id: "acc2", name: "На карте Альфа", type: "card", invested: 65049.08, interest: 0, rate: 0 },
+      { id: "acc3", name: "Вклад", type: "savings", invested: 1381211.90, interest: 125779.61, rate: 13 },
+      { id: "acc4", name: "На новый отпуск", type: "savings", invested: 137096.76, interest: 13633.32, rate: 13 },
+      { id: "acc5", name: "Финансовая подушка", type: "savings", invested: -16230.68, interest: 16230.68, rate: 13 },
+      { id: "acc6", name: "ТО Автомобиля", type: "savings", invested: -665.01, interest: 665.01, rate: 13 },
+      { id: "acc7", name: "Ремонт / Гаджет", type: "savings", invested: 0, interest: 0, rate: 13 }
+    ];
+
+    const DEFAULT_WORK_DAYS = [
+      { total: 15, firstHalf: 4 }, { total: 19, firstHalf: 10 }, { total: 21, firstHalf: 10 },
+      { total: 22, firstHalf: 11 }, { total: 19, firstHalf: 8 },  { total: 21, firstHalf: 10 },
+      { total: 23, firstHalf: 11 }, { total: 21, firstHalf: 10 }, { total: 22, firstHalf: 11 },
+      { total: 22, firstHalf: 11 }, { total: 20, firstHalf: 9 },  { total: 22, firstHalf: 11 }
+    ];
+
+    function createEmptyMatrix(rows, cols) {
+      return Array.from({ length: rows }, () => Array(cols).fill(0));
+    }
+
+    function createDefaultState() {
+      const catLen = DEFAULT_CATEGORIES.length;
+      return {
+        currentYear: "2026",
+        lastUpdated: null,
+        accounts: JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS)),
+        salaryCalc: {
+          grossSalary: 143678,
+          targetTotalSalary: 250000,
+          workDays: JSON.parse(JSON.stringify(DEFAULT_WORK_DAYS))
+        },
+        years: {
+          "2026": {
+            openingBalance: 1113974.29,
+            targetExpenseRatio: 90,
+            categories: [...DEFAULT_CATEGORIES],
+            incomePlan: [...DEFAULT_INCOME_PLAN_2026],
+            incomes: JSON.parse(JSON.stringify(DEFAULT_INCOMES_2026)),
+            accruedSalary: [...DEFAULT_ACCRUED_SALARY_2026],
+            expensePlan: JSON.parse(JSON.stringify(DEFAULT_EXPENSE_PLAN_2026)),
+            baseExpenses: JSON.parse(JSON.stringify(DEFAULT_EXPENSES_2026)),
+            expenseComments: [...DEFAULT_EXPENSE_COMMENTS_2026],
+            baseReimbursements: JSON.parse(JSON.stringify(DEFAULT_REIMBURSEMENTS_2026)),
+            transactions: [],
+            projectsPlan: [...DEFAULT_PROJECTS_PLAN_2026],
+            projects: JSON.parse(JSON.stringify(DEFAULT_PROJECTS_2026))
+          },
+          "2027": {
+            openingBalance: 1619516.98,
+            targetExpenseRatio: 90,
+            categories: [...DEFAULT_CATEGORIES],
+            incomePlan: [...DEFAULT_INCOME_PLAN_2026],
+            incomes: Array.from({ length: 12 }, () => ({ dominant: 0, cashback: 0, other: 0, comment: "" })),
+            accruedSalary: Array(12).fill(0),
+            expensePlan: JSON.parse(JSON.stringify(DEFAULT_EXPENSE_PLAN_2026)),
+            baseExpenses: createEmptyMatrix(12, catLen),
+            expenseComments: Array(12).fill(""),
+            baseReimbursements: createEmptyMatrix(12, catLen),
+            transactions: [],
+            projectsPlan: [...DEFAULT_PROJECTS_PLAN_2026],
+            projects: []
+          }
+        }
+      };
+    }
+
+    // =========================================================================
+    // APP STATE & UI STATE
+    // =========================================================================
+    let state = createDefaultState();
+    let activeTab = "dashboard";
+    let opsSubView = "feed"; // feed | expenses | reimbursements
+    let opsFilterMonth = "all";
+    let opsFilterCat = "all";
+    let opsFilterType = "all";
+    let netFilterMonth = "all";
+    let cashFlowChart = null;
+    let categoryChart = null;
+
+    // Firebase instances
+    let fbApp = null;
+    let fbAuth = null;
+    let fbDb = null;
+    let currentUser = null;
+    let unsubSnapshot = null;
+    let saveTimer = null;
+    const appId = typeof __app_id !== "undefined" ? __app_id : "my-budget-app";
+
+    // =========================================================================
+    // UTILITIES
+    // =========================================================================
+    function fmtMoney(val, decimals = 0) {
+      const n = Number(val) || 0;
+      return new Intl.NumberFormat("ru-RU", {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals
+      }).format(n) + " ₽";
+    }
+
+    function fmtNum(val, decimals = 0) {
+      const n = Number(val) || 0;
+      return new Intl.NumberFormat("ru-RU", {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals
+      }).format(n);
+    }
+
+    function evalMathExpr(str) {
+      const cleaned = String(str).replace(/,/g, ".").replace(/[^0-9+\-*/().\s]/g, "").trim();
+      if (!cleaned) return 0;
+      try {
+        const res = Function(`"use strict"; return (${cleaned})`)();
+        return Number.isFinite(res) ? Math.round(res * 100) / 100 : 0;
+      } catch {
+        return 0;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    function formatLastUpdated(isoStr) {
+      if (!isoStr) return "Данные от 20.12.2026";
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return "Данные от 20.12.2026";
+      const pad = n => String(n).padStart(2, "0");
+      return `Последнее изменение: ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} в ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function updateLastUpdatedUI() {
+      const text = formatLastUpdated(state.lastUpdated);
+      const clockIcon = `<svg class="w-3 h-3 shrink-0 text-gray-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`;
+      const sideEl = document.getElementById("lastUpdatedSide");
+      const headerEl = document.getElementById("lastUpdatedHeader");
+      if (sideEl) sideEl.innerHTML = `${clockIcon}<span class="truncate">${text}</span>`;
+      if (headerEl) headerEl.innerHTML = `${clockIcon}<span class="truncate">${text}</span>`;
+    }
+
+    function showToast(msg, type = "success") {
+      const el = document.createElement("div");
+      const colors = type === "error"
+        ? "bg-rose-500/15 border-rose-500/40 text-rose-300"
+        : type === "info"
+        ? "bg-indigo-500/15 border-indigo-500/40 text-indigo-300"
+        : "bg-emerald-500/15 border-emerald-500/40 text-emerald-300";
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-medium shadow-xl backdrop-blur-md fade-in ${colors}`;
+      el.textContent = msg;
+      document.getElementById("toastContainer").appendChild(el);
+      setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity 0.25s"; setTimeout(() => el.remove(), 260); }, 2800);
+    }
+
+    // =========================================================================
+    // COMPUTED DATA HELPERS
+    // =========================================================================
+    function getYearData() {
+      return state.years[state.currentYear];
+    }
+
+    function computeYearMetrics(yd) {
+      const catCount = yd.categories.length;
+      const expenses = createEmptyMatrix(12, catCount);
+      const reimbursements = createEmptyMatrix(12, catCount);
+      const net = createEmptyMatrix(12, catCount);
+
+      for (let m = 0; m < 12; m++) {
+        for (let c = 0; c < catCount; c++) {
+          expenses[m][c] = Number(yd.baseExpenses[m]?.[c] || 0);
+          reimbursements[m][c] = Number(yd.baseReimbursements[m]?.[c] || 0);
+        }
+      }
+
+      for (const tx of yd.transactions) {
+        if (tx.month >= 0 && tx.month < 12 && tx.categoryIndex >= 0 && tx.categoryIndex < catCount) {
+          if (tx.type === "expense") expenses[tx.month][tx.categoryIndex] += Number(tx.amount || 0);
+          else if (tx.type === "reimbursement") reimbursements[tx.month][tx.categoryIndex] += Number(tx.amount || 0);
+        }
+      }
+
+      const monthNetTotals = Array(12).fill(0);
+      const monthExpPlanTotals = Array(12).fill(0);
+      const catNetTotals = Array(catCount).fill(0);
+      const catPlanTotals = Array(catCount).fill(0);
+
+      for (let m = 0; m < 12; m++) {
+        for (let c = 0; c < catCount; c++) {
+          net[m][c] = expenses[m][c] - reimbursements[m][c];
+          monthNetTotals[m] += net[m][c];
+          const pl = Number(yd.expensePlan[m]?.[c] || 0);
+          monthExpPlanTotals[m] += pl;
+          catNetTotals[c] += net[m][c];
+          catPlanTotals[c] += pl;
+        }
+      }
+
+      const monthProjectTotals = Array(12).fill(0);
+      for (const p of yd.projects) {
+        if (p.month >= 0 && p.month < 12) {
+          const totalRub = (Number(p.currencyAmount || 0) * Number(p.rate || 1)) + Number(p.rubAmount || 0) - Number(p.reimbursement || 0);
+          monthProjectTotals[p.month] += totalRub;
+        }
+      }
+
+      const monthIncomeFact = yd.incomes.map(inc => Number(inc.dominant || 0) + Number(inc.cashback || 0) + Number(inc.other || 0));
+      const monthIncomePlan = yd.incomePlan.map(v => Number(v || 0));
+      const monthProjectsPlan = yd.projectsPlan.map(v => Number(v || 0));
+
+      const rows = [];
+      let cumPlan = 0;
+      let cumFact = 0;
+      for (let m = 0; m < 12; m++) {
+        const planInc = monthIncomePlan[m];
+        const planExp = monthExpPlanTotals[m] + monthProjectsPlan[m];
+        const planSaldo = planInc - planExp;
+        cumPlan += planSaldo;
+
+        const factInc = monthIncomeFact[m];
+        const factExp = monthNetTotals[m] + monthProjectTotals[m];
+        const factSaldo = factInc - factExp;
+        cumFact += factSaldo;
+
+        rows.push({
+          month: m,
+          planInc, planExp, planSaldo, cumPlan,
+          factInc, factExp, factSaldo, cumFact,
+          devMonth: factSaldo - planSaldo,
+          devCum: cumFact - cumPlan,
+          netExp: monthNetTotals[m],
+          projExp: monthProjectTotals[m]
+        });
+      }
+
+      const totalPlanInc = monthIncomePlan.reduce((a, b) => a + b, 0);
+      const totalFactInc = monthIncomeFact.reduce((a, b) => a + b, 0);
+      const totalPlanExp = rows.reduce((a, r) => a + r.planExp, 0);
+      const totalFactExp = rows.reduce((a, r) => a + r.factExp, 0);
+      const totalPlanSaldo = totalPlanInc - totalPlanExp;
+      const totalFactSaldo = totalFactInc - totalFactExp;
+
+      return {
+        expenses, reimbursements, net,
+        monthNetTotals, monthExpPlanTotals, monthProjectTotals, monthProjectsPlan,
+        monthIncomeFact, monthIncomePlan,
+        catNetTotals, catPlanTotals,
+        rows,
+        totalPlanInc, totalFactInc, totalPlanExp, totalFactExp,
+        totalPlanSaldo, totalFactSaldo,
+        endBalancePlan: yd.openingBalance + totalPlanSaldo,
+        endBalanceFact: yd.openingBalance + totalFactSaldo
+      };
+    }
+
+    function getTotalAccountsMoney() {
+      return state.accounts.reduce((sum, a) => sum + Number(a.invested || 0) + Number(a.interest || 0), 0);
+    }
+
+    // =========================================================================
+    // PERSISTENCE (FIREBASE FIRESTORE + FALLBACK)
+    // =========================================================================
+    function persistState(touchTimestamp = true) {
+      if (touchTimestamp) {
+        state.lastUpdated = new Date().toISOString();
+        updateLastUpdatedUI();
+      }
+      if (fbDb && currentUser) {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(async () => {
+          try {
+            const ref = doc(fbDb, "artifacts", appId, "users", currentUser.uid, "budget", "state");
+            await setDoc(ref, { payload: JSON.stringify(state), updatedAt: Date.now() });
+            updateSyncUI(true);
+          } catch (err) {
+            console.error("Firestore save error:", err);
+          }
+        }, 450);
+      }
+    }
+
+    function updateSyncUI(synced = false) {
+      const dot = document.getElementById("authDot");
+      const label = document.getElementById("authLabel");
+      const side = document.getElementById("syncStatusSide");
+      if (currentUser && !currentUser.isAnonymous) {
+        dot.className = "w-2 h-2 rounded-full bg-emerald-400";
+        label.textContent = currentUser.email ? currentUser.email.split("@")[0] : "Синхронизировано";
+        side.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> Облако активно`;
+      } else if (currentUser && currentUser.isAnonymous && synced) {
+        dot.className = "w-2 h-2 rounded-full bg-cyan-400";
+        label.textContent = "Войти / Синхр.";
+        side.innerHTML = `<span class="w-2 h-2 rounded-full bg-cyan-400 inline-block"></span> Гостевое облако`;
+      } else {
+        dot.className = "w-2 h-2 rounded-full bg-amber-400";
+        label.textContent = "Войти / Синхр.";
+        side.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span> Сессия в памяти`;
+      }
+    }
+
+    async function initFirebase() {
+      try {
+        if (typeof __firebase_config === "undefined") {
+          updateSyncUI(false);
+          return;
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        fbApp = initializeApp(firebaseConfig);
+        fbAuth = getAuth(fbApp);
+        fbDb = getFirestore(fbApp);
+
+        // RULE 3: Auth before queries
+        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+          await signInWithCustomToken(fbAuth, __initial_auth_token);
+        } else {
+          await signInAnonymously(fbAuth);
+        }
+
+        onAuthStateChanged(fbAuth, (user) => {
+          currentUser = user;
+          if (unsubSnapshot) { unsubSnapshot(); unsubSnapshot = null; }
+          if (!user) {
+            updateSyncUI(false);
+            return;
+          }
+          const ref = doc(fbDb, "artifacts", appId, "users", user.uid, "budget", "state");
+          unsubSnapshot = onSnapshot(ref, (snap) => {
+            if (snap.exists() && snap.data().payload) {
+              try {
+                const parsed = JSON.parse(snap.data().payload);
+                if (parsed && parsed.years && parsed.years["2026"]) {
+                  state = parsed;
+                  renderAll();
+                }
+              } catch (e) { console.error("Parse cloud state error:", e); }
+            } else {
+              persistState();
+            }
+            updateSyncUI(true);
+          }, (err) => {
+            console.error("Firestore snapshot error:", err);
+          });
+        });
+      } catch (err) {
+        console.error("Firebase init skipped:", err);
+        updateSyncUI(false);
+      }
+    }
+
+    // =========================================================================
+    // NAVIGATION
+    // =========================================================================
+    const NAV_ITEMS = [
+      { id: "dashboard", label: "Дашборд", fullTitle: "Дашборд / Баланс-Поток", icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/>` },
+      { id: "operations", label: "Операции", fullTitle: "Операции (Траты и Возмещения)", icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/>` },
+      { id: "net", label: "Чистые", fullTitle: "Чистые затраты (План / Факт)", icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6a7.5 7.5 0 107.5 7.5h-7.5V6z"/><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 10.5H21A7.5 7.5 0 0013.5 3v7.5z"/>` },
+      { id: "income", label: "Доходы", fullTitle: "Доходы, ЗП и Копилки", icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0z"/>` },
+      { id: "projects", label: "Поездки", fullTitle: "Проекты и Поездки", icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/>` },
+      { id: "plan", label: "План", fullTitle: "Бюджет план", icon: `<path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z"/>` }
+    ];
+
+    function renderNav() {
+      const desktopNav = document.getElementById("desktopNav");
+      const mobileNav = document.getElementById("mobileNav");
+
+      desktopNav.innerHTML = NAV_ITEMS.map(item => {
+        const active = item.id === activeTab;
+        return `
+          <button onclick="switchTab('${item.id}')" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${active ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30" : "text-gray-400 hover:text-gray-100 hover:bg-card2 border border-transparent"}">
+            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">${item.icon}</svg>
+            <span>${item.fullTitle.split(" (")[0]}</span>
+          </button>`;
+      }).join("");
+
+      mobileNav.innerHTML = NAV_ITEMS.map(item => {
+        const active = item.id === activeTab;
+        return `
+          <button onclick="switchTab('${item.id}')" class="flex flex-col items-center justify-center py-1 rounded-lg transition ${active ? "text-emerald-400" : "text-gray-500 hover:text-gray-300"}">
+            <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">${item.icon}</svg>
+            <span class="text-[10px] font-medium leading-none">${item.label}</span>
+          </button>`;
+      }).join("");
+
+      const current = NAV_ITEMS.find(i => i.id === activeTab);
+      document.getElementById("pageTitle").textContent = current ? current.fullTitle : "Мой Бюджет";
+
+      // Year buttons
+      ["2026", "2027"].forEach(y => {
+        const btn = document.getElementById("btnYear" + y);
+        if (state.currentYear === y) {
+          btn.className = "px-3 py-1 rounded-lg text-xs sm:text-sm font-semibold bg-emerald-500 text-gray-950 shadow transition";
+        } else {
+          btn.className = "px-3 py-1 rounded-lg text-xs sm:text-sm font-semibold text-gray-400 hover:text-white transition";
+        }
+      });
+    }
+
+    window.switchTab = function (tabId) {
+      activeTab = tabId;
+      renderAll();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    window.switchYear = function (year) {
+      state.currentYear = year;
+      persistState(false);
+      renderAll();
+      showToast(`Переключено на ${year} год`, "info");
+    };
+
+    // =========================================================================
+    // RENDER MAIN
+    // =========================================================================
+    function renderAll() {
+      renderNav();
+      updateLastUpdatedUI();
+      const container = document.getElementById("mainContent");
+      if (activeTab === "dashboard") renderDashboard(container);
+      else if (activeTab === "operations") renderOperations(container);
+      else if (activeTab === "net") renderNetExpenses(container);
+      else if (activeTab === "income") renderIncomeAndSavings(container);
+      else if (activeTab === "projects") renderProjects(container);
+      else if (activeTab === "plan") renderBudgetPlan(container);
+    }
+
+    // =========================================================================
+    // TAB 1: DASHBOARD / БАЛАНС-ПОТОК
+    // =========================================================================
+    function renderDashboard(container) {
+      const yd = getYearData();
+      const m = computeYearMetrics(yd);
+      const totalMoney = getTotalAccountsMoney();
+      const incPct = m.totalPlanInc > 0 ? (m.totalFactInc / m.totalPlanInc * 100) : 0;
+      const expPct = m.totalPlanExp > 0 ? (m.totalFactExp / m.totalPlanExp * 100) : 0;
+
+      container.innerHTML = `
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 sm:gap-4">
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-gray-400 mb-1">Всего денег (счета и копилки)</div>
+            <div class="text-xl font-bold text-white tabular">${fmtMoney(totalMoney, 2)}</div>
+            <div class="text-[11px] text-cyan-400 mt-1">Актуальный остаток</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-gray-400 mb-1">Доходы (${state.currentYear})</div>
+            <div class="text-xl font-bold text-emerald-400 tabular">${fmtMoney(m.totalFactInc)}</div>
+            <div class="text-[11px] text-gray-400 mt-1">План: ${fmtMoney(m.totalPlanInc)} (${incPct.toFixed(1)}%)</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-gray-400 mb-1">Общие расходы (Чистые + Проекты)</div>
+            <div class="text-xl font-bold text-rose-400 tabular">${fmtMoney(m.totalFactExp)}</div>
+            <div class="text-[11px] text-gray-400 mt-1">План: ${fmtMoney(m.totalPlanExp)} (${expPct.toFixed(1)}%)</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-gray-400 mb-1">Сальдо за год</div>
+            <div class="text-xl font-bold ${m.totalFactSaldo >= 0 ? "text-emerald-400" : "text-rose-400"} tabular">${m.totalFactSaldo >= 0 ? "+" : ""}${fmtMoney(m.totalFactSaldo)}</div>
+            <div class="text-[11px] text-gray-400 mt-1">План: ${fmtMoney(m.totalPlanSaldo)}</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-gray-400 mb-1">Баланс с входящим остатком</div>
+            <div class="text-xl font-bold text-indigo-400 tabular">${fmtMoney(m.endBalanceFact, 2)}</div>
+            <div class="text-[11px] text-gray-400 mt-1">Входящий: ${fmtMoney(yd.openingBalance, 2)}</div>
+          </div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+          <div class="xl:col-span-2 bg-card border border-border rounded-2xl p-4 sm:p-5">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-sm font-semibold text-white">Помесячный Cash Flow и Накопленный баланс</h2>
+              <span class="text-xs text-gray-400">${state.currentYear} год</span>
+            </div>
+            <div class="h-72 relative">
+              <canvas id="cashFlowCanvas"></canvas>
+            </div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4 sm:p-5 flex flex-col">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-sm font-semibold text-white">Структура чистых затрат</h2>
+              <span class="text-xs text-gray-400">Топ категорий</span>
+            </div>
+            <div class="h-60 relative flex-1">
+              <canvas id="categoryCanvas"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cash Flow Table -->
+        <div class="bg-card border border-border rounded-2xl overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-border flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-sm sm:text-base font-semibold text-white">Таблица «Баланс-Поток» (${state.currentYear})</h2>
+              <p class="text-xs text-gray-400 mt-0.5">Сводка план/факт по доходам, расходам (чистые затраты + проекты) и накопленному балансу</p>
+            </div>
+            <div class="flex items-center gap-2 bg-card2 border border-border rounded-xl px-3 py-1.5">
+              <span class="text-xs text-gray-400">Входящий остаток:</span>
+              <input type="number" step="0.01" value="${yd.openingBalance}" onchange="updateOpeningBalance(this.value)" class="w-32 bg-transparent text-right text-sm font-semibold text-emerald-400 focus:outline-none tabular" />
+              <span class="text-xs text-gray-400">₽</span>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs sm:text-sm text-right border-collapse">
+              <thead>
+                <tr class="bg-card2 text-gray-400 border-b border-border">
+                  <th class="sticky-col-head text-left py-3 px-4 font-medium">Месяц</th>
+                  <th class="py-3 px-3 font-medium">План пост.</th>
+                  <th class="py-3 px-3 font-medium">План расх.</th>
+                  <th class="py-3 px-3 font-medium">План сальдо</th>
+                  <th class="py-3 px-3 font-medium">План накоп.</th>
+                  <th class="py-3 px-3 font-medium text-emerald-400">Факт пост.</th>
+                  <th class="py-3 px-3 font-medium text-rose-400">Факт расх.</th>
+                  <th class="py-3 px-3 font-medium">Факт сальдо</th>
+                  <th class="py-3 px-3 font-medium text-indigo-400">Факт накоп.</th>
+                  <th class="py-3 px-3 font-medium">Откл. мес.</th>
+                  <th class="py-3 px-3 font-medium">Откл. накоп.</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/60 tabular">
+                ${m.rows.map(r => `
+                  <tr class="hover:bg-card2/60 transition">
+                    <td class="sticky-col text-left py-2.5 px-4 font-medium text-gray-200">${MONTHS_FULL[r.month]}</td>
+                    <td class="py-2.5 px-3 text-gray-400">${fmtNum(r.planInc)}</td>
+                    <td class="py-2.5 px-3 text-gray-400">${fmtNum(r.planExp)}</td>
+                    <td class="py-2.5 px-3 ${r.planSaldo >= 0 ? "text-gray-300" : "text-rose-400/80"}">${fmtNum(r.planSaldo)}</td>
+                    <td class="py-2.5 px-3 text-gray-400">${fmtNum(r.cumPlan)}</td>
+                    <td class="py-2.5 px-3 text-emerald-400 font-medium">${fmtNum(r.factInc)}</td>
+                    <td class="py-2.5 px-3 text-rose-400 font-medium">${fmtNum(r.factExp)}</td>
+                    <td class="py-2.5 px-3 font-semibold ${r.factSaldo >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmtNum(r.factSaldo)}</td>
+                    <td class="py-2.5 px-3 text-indigo-300 font-medium">${fmtNum(r.cumFact)}</td>
+                    <td class="py-2.5 px-3 ${r.devMonth >= 0 ? "text-emerald-400/90" : "text-rose-400/90"}">${r.devMonth >= 0 ? "+" : ""}${fmtNum(r.devMonth)}</td>
+                    <td class="py-2.5 px-3 ${r.devCum >= 0 ? "text-emerald-400/90" : "text-rose-400/90"}">${r.devCum >= 0 ? "+" : ""}${fmtNum(r.devCum)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+              <tfoot class="bg-card2 font-semibold border-t-2 border-border tabular">
+                <tr>
+                  <td class="sticky-col-head text-left py-3 px-4 text-white">ИТОГО за год</td>
+                  <td class="py-3 px-3 text-gray-300">${fmtNum(m.totalPlanInc)}</td>
+                  <td class="py-3 px-3 text-gray-300">${fmtNum(m.totalPlanExp)}</td>
+                  <td class="py-3 px-3 text-gray-200">${fmtNum(m.totalPlanSaldo)}</td>
+                  <td class="py-3 px-3 text-gray-300">${fmtNum(m.totalPlanSaldo)}</td>
+                  <td class="py-3 px-3 text-emerald-400">${fmtNum(m.totalFactInc)}</td>
+                  <td class="py-3 px-3 text-rose-400">${fmtNum(m.totalFactExp)}</td>
+                  <td class="py-3 px-3 ${m.totalFactSaldo >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmtNum(m.totalFactSaldo)}</td>
+                  <td class="py-3 px-3 text-indigo-300">${fmtNum(m.totalFactSaldo)}</td>
+                  <td class="py-3 px-3 ${(m.totalFactSaldo - m.totalPlanSaldo) >= 0 ? "text-emerald-400" : "text-rose-400"}">${(m.totalFactSaldo - m.totalPlanSaldo) >= 0 ? "+" : ""}${fmtNum(m.totalFactSaldo - m.totalPlanSaldo)}</td>
+                  <td class="py-3 px-3 ${(m.totalFactSaldo - m.totalPlanSaldo) >= 0 ? "text-emerald-400" : "text-rose-400"}">${(m.totalFactSaldo - m.totalPlanSaldo) >= 0 ? "+" : ""}${fmtNum(m.totalFactSaldo - m.totalPlanSaldo)}</td>
+                </tr>
+                <tr class="bg-indigo-500/10 text-indigo-200">
+                  <td class="sticky-col-head text-left py-3 px-4">С учётом входящего остатка</td>
+                  <td colspan="3" class="py-3 px-3 text-right text-gray-400 font-normal">План на конец года:</td>
+                  <td class="py-3 px-3 text-white">${fmtMoney(m.endBalancePlan, 2)}</td>
+                  <td colspan="3" class="py-3 px-3 text-right text-gray-400 font-normal">Факт на конец года:</td>
+                  <td class="py-3 px-3 text-emerald-400 font-bold">${fmtMoney(m.endBalanceFact, 2)}</td>
+                  <td colspan="2" class="py-3 px-3 text-right text-xs text-gray-400">Входящий: ${fmtMoney(yd.openingBalance, 2)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      `;
+
+      renderDashboardCharts(yd, m);
+    }
+
+    function renderDashboardCharts(yd, m) {
+      if (cashFlowChart) { cashFlowChart.destroy(); cashFlowChart = null; }
+      if (categoryChart) { categoryChart.destroy(); categoryChart = null; }
+
+      const cfCtx = document.getElementById("cashFlowCanvas");
+      if (cfCtx) {
+        cashFlowChart = new Chart(cfCtx, {
+          type: "bar",
+          data: {
+            labels: MONTHS,
+            datasets: [
+              { label: "Доходы", data: m.rows.map(r => r.factInc), backgroundColor: "rgba(16, 185, 129, 0.75)", borderRadius: 6, order: 2 },
+              { label: "Общие расходы", data: m.rows.map(r => r.factExp), backgroundColor: "rgba(244, 63, 94, 0.75)", borderRadius: 6, order: 2 },
+              { label: "Накоп. баланс (Факт)", data: m.rows.map(r => r.cumFact), type: "line", borderColor: "#6366F1", backgroundColor: "#6366F1", borderWidth: 2.5, tension: 0.35, pointRadius: 3, order: 1 },
+              { label: "Накоп. баланс (План)", data: m.rows.map(r => r.cumPlan), type: "line", borderColor: "#06B6D4", borderDash: [5, 5], borderWidth: 2, tension: 0.35, pointRadius: 0, order: 1 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+              legend: { labels: { color: "#9CA3AF", boxWidth: 12, font: { size: 11 } } },
+              tooltip: {
+                backgroundColor: "#111827", borderColor: "#1F2937", borderWidth: 1,
+                callbacks: { label: ctx => `${ctx.dataset.label}: ${fmtMoney(ctx.parsed.y)}` }
+              }
+            },
+            scales: {
+              x: { ticks: { color: "#9CA3AF", font: { size: 11 } }, grid: { display: false } },
+              y: { ticks: { color: "#9CA3AF", font: { size: 11 }, callback: v => (v / 1000).toFixed(0) + "k" }, grid: { color: "rgba(31,41,55,0.6)" } }
+            }
+          }
+        });
+      }
+
+      const catCtx = document.getElementById("categoryCanvas");
+      if (catCtx) {
+        const pairs = yd.categories.map((name, idx) => ({ name, val: Math.max(0, m.catNetTotals[idx]) }))
+          .filter(p => p.val > 0)
+          .sort((a, b) => b.val - a.val);
+        const top = pairs.slice(0, 7);
+        const rest = pairs.slice(7).reduce((s, p) => s + p.val, 0);
+        if (rest > 0) top.push({ name: "Прочие", val: rest });
+        const totalSum = top.reduce((s, p) => s + p.val, 0) || 1;
+        const palette = ["#10B981", "#6366F1", "#06B6D4", "#F59E0B", "#F43F5E", "#8B5CF6", "#EC4899", "#64748B"];
+
+        categoryChart = new Chart(catCtx, {
+          type: "doughnut",
+          data: {
+            labels: top.map(p => `${p.name} (${(p.val / totalSum * 100).toFixed(1)}%)`),
+            datasets: [{ data: top.map(p => p.val), backgroundColor: palette, borderColor: "#111827", borderWidth: 2 }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: "62%",
+            plugins: {
+              legend: { position: "bottom", labels: { color: "#D1D5DB", boxWidth: 10, padding: 10, font: { size: 11 } } },
+              tooltip: {
+                backgroundColor: "#111827", borderColor: "#1F2937", borderWidth: 1,
+                callbacks: { label: ctx => `${ctx.label}: ${fmtMoney(ctx.parsed)}` }
+              }
+            }
+          }
+        });
+      }
+    }
+
+    window.updateOpeningBalance = function (val) {
+      getYearData().openingBalance = Number(val) || 0;
+      persistState();
+      renderAll();
+      showToast("Входящий остаток обновлён");
+    };
+
+    // =========================================================================
+    // TAB 2: ОПЕРАЦИИ (ТРАТЫ И ВОЗМЕЩЕНИЯ)
+    // =========================================================================
+    function renderOperations(container) {
+      const yd = getYearData();
+      const m = computeYearMetrics(yd);
+
+      const subTabs = `
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex rounded-xl bg-card border border-border p-1">
+            <button onclick="setOpsView('feed')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition ${opsSubView==='feed' ? 'bg-emerald-500 text-gray-950 font-semibold' : 'text-gray-400 hover:text-white'}">Лента операций (${yd.transactions.length})</button>
+            <button onclick="setOpsView('expenses')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition ${opsSubView==='expenses' ? 'bg-rose-500 text-white font-semibold' : 'text-gray-400 hover:text-white'}">Матрица: Траты</button>
+            <button onclick="setOpsView('reimbursements')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition ${opsSubView==='reimbursements' ? 'bg-cyan-500 text-gray-950 font-semibold' : 'text-gray-400 hover:text-white'}">Матрица: Возмещения</button>
+          </div>
+          <button onclick="openQuickAddModal()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold text-xs sm:text-sm transition">+ Новая операция</button>
+        </div>
+      `;
+
+      if (opsSubView === "feed") {
+        const filtered = yd.transactions.filter(tx => {
+          if (opsFilterMonth !== "all" && String(tx.month) !== opsFilterMonth) return false;
+          if (opsFilterCat !== "all" && String(tx.categoryIndex) !== opsFilterCat) return false;
+          if (opsFilterType !== "all" && tx.type !== opsFilterType) return false;
+          return true;
+        }).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+        container.innerHTML = `
+          ${subTabs}
+          <!-- Filters -->
+          <div class="bg-card border border-border rounded-2xl p-4 flex flex-wrap gap-3 items-center">
+            <select onchange="setOpsFilter('month', this.value)" class="bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-gray-200 focus:outline-none focus:border-emerald-500">
+              <option value="all" ${opsFilterMonth==="all"?"selected":""}>Все месяцы</option>
+              ${MONTHS_FULL.map((name, i) => `<option value="${i}" ${opsFilterMonth===String(i)?"selected":""}>${name}</option>`).join("")}
+            </select>
+            <select onchange="setOpsFilter('cat', this.value)" class="bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-gray-200 focus:outline-none focus:border-emerald-500">
+              <option value="all" ${opsFilterCat==="all"?"selected":""}>Все категории</option>
+              ${yd.categories.map((c, i) => `<option value="${i}" ${opsFilterCat===String(i)?"selected":""}>${escapeHtml(c)}</option>`).join("")}
+            </select>
+            <select onchange="setOpsFilter('type', this.value)" class="bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-gray-200 focus:outline-none focus:border-emerald-500">
+              <option value="all" ${opsFilterType==="all"?"selected":""}>Все типы</option>
+              <option value="expense" ${opsFilterType==="expense"?"selected":""}>Траты</option>
+              <option value="reimbursement" ${opsFilterType==="reimbursement"?"selected":""}>Возмещения</option>
+            </select>
+          </div>
+
+          <div class="bg-card border border-border rounded-2xl overflow-hidden">
+            ${filtered.length === 0 ? `
+              <div class="p-10 text-center">
+                <div class="text-gray-400 text-sm mb-2">В ленте пока нет отдельных операций за выбранный фильтр.</div>
+                <div class="text-xs text-gray-500 mb-4">Базовые суммы из Excel загружены в «Матрица: Траты» и «Матрица: Возмещения». Добавляйте новые покупки здесь — они автоматически суммируются в матрицу.</div>
+                <button onclick="openQuickAddModal()" class="px-4 py-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-xs font-semibold hover:bg-emerald-500/25 transition">+ Добавить первую операцию</button>
+              </div>
+            ` : `
+              <div class="divide-y divide-border/60">
+                ${filtered.map(tx => `
+                  <div class="p-3.5 sm:px-5 flex items-center justify-between gap-3 hover:bg-card2/50 transition">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${tx.type==='expense' ? 'bg-rose-500/15 text-rose-400' : 'bg-cyan-500/15 text-cyan-400'}">${tx.type==='expense' ? 'Трата' : 'Возмещение'}</span>
+                        <span class="text-sm font-semibold text-white truncate">${escapeHtml(yd.categories[tx.categoryIndex] || "Категория")}</span>
+                        <span class="text-xs text-gray-500">• ${MONTHS_FULL[tx.month]} ${tx.date ? `(${tx.date})` : ""}</span>
+                      </div>
+                      ${tx.comment ? `<div class="text-xs text-gray-400 mt-1 truncate">${escapeHtml(tx.comment)}</div>` : ""}
+                    </div>
+                    <div class="flex items-center gap-3 shrink-0">
+                      <span class="text-sm sm:text-base font-bold tabular ${tx.type==='expense' ? 'text-rose-400' : 'text-cyan-400'}">${tx.type==='expense' ? '−' : '+'}${fmtMoney(tx.amount, 2)}</span>
+                      <button onclick="deleteTransaction('${tx.id}')" class="p-1.5 rounded-lg text-gray-500 hover:text-rose-400 hover:bg-rose-500/10 transition" title="Удалить">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            `}
+          </div>
+        `;
+      } else {
+        const isExp = opsSubView === "expenses";
+        const matrix = isExp ? m.expenses : m.reimbursements;
+        const catTotals = yd.categories.map((_, c) => matrix.reduce((s, row) => s + row[c], 0));
+        const grandTotal = catTotals.reduce((a, b) => a + b, 0);
+
+        container.innerHTML = `
+          ${subTabs}
+          <div class="bg-card border border-border rounded-2xl overflow-hidden">
+            <div class="p-4 border-b border-border flex items-center justify-between">
+              <div class="text-xs sm:text-sm text-gray-400">Нажмите на любую ячейку, чтобы <span class="text-white font-medium">добавить сумму</span> или <span class="text-white font-medium">изменить базовое значение</span>.</div>
+              <div class="text-sm font-bold ${isExp ? 'text-rose-400' : 'text-cyan-400'} tabular">Всего: ${fmtMoney(grandTotal, 2)}</div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-right border-collapse">
+                <thead>
+                  <tr class="bg-card2 text-gray-400 border-b border-border">
+                    <th class="sticky-col-head text-left py-2.5 px-3 font-medium min-w-[90px]">Месяц</th>
+                    ${yd.categories.map(c => `<th class="py-2.5 px-2.5 font-medium whitespace-nowrap">${escapeHtml(c)}</th>`).join("")}
+                    <th class="py-2.5 px-3 font-semibold text-white">ИТОГО</th>
+                    ${isExp ? `<th class="py-2.5 px-3 font-medium text-left min-w-[180px]">Комментарий</th>` : ""}
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border/60 tabular">
+                  ${MONTHS.map((mName, mi) => {
+                    const rowSum = matrix[mi].reduce((a, b) => a + b, 0);
+                    return `
+                      <tr class="hover:bg-card2/50">
+                        <td class="sticky-col text-left py-2 px-3 font-medium text-gray-200">${mName}</td>
+                        ${matrix[mi].map((val, ci) => `
+                          <td onclick="openMatrixCellModal('${isExp ? 'expense' : 'reimbursement'}', ${mi}, ${ci})" class="py-2 px-2.5 cursor-pointer hover:bg-emerald-500/15 hover:text-white transition ${val > 0 ? 'text-gray-200' : 'text-gray-600'}">${val > 0 ? fmtNum(val, 2) : '—'}</td>
+                        `).join("")}
+                        <td class="py-2 px-3 font-semibold ${isExp ? 'text-rose-400' : 'text-cyan-400'}">${fmtNum(rowSum, 2)}</td>
+                        ${isExp ? `<td class="py-1.5 px-2 text-left"><input type="text" value="${escapeHtml(yd.expenseComments[mi] || '')}" onchange="updateExpenseComment(${mi}, this.value)" placeholder="Заметка..." class="w-full bg-transparent text-xs text-gray-300 focus:bg-card2 px-2 py-1 rounded-lg focus:outline-none" /></td>` : ""}
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+                <tfoot class="bg-card2 font-semibold border-t-2 border-border tabular">
+                  <tr>
+                    <td class="sticky-col-head text-left py-2.5 px-3 text-white">ИТОГО</td>
+                    ${catTotals.map(t => `<td class="py-2.5 px-2.5 text-gray-200">${fmtNum(t)}</td>`).join("")}
+                    <td class="py-2.5 px-3 ${isExp ? 'text-rose-400' : 'text-cyan-400'}">${fmtNum(grandTotal)}</td>
+                    ${isExp ? `<td></td>` : ""}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    window.setOpsView = function (v) { opsSubView = v; renderAll(); };
+    window.setOpsFilter = function (k, v) {
+      if (k === "month") opsFilterMonth = v;
+      if (k === "cat") opsFilterCat = v;
+      if (k === "type") opsFilterType = v;
+      renderAll();
+    };
+    window.updateExpenseComment = function (mi, val) {
+      getYearData().expenseComments[mi] = val;
+      persistState();
+    };
+    window.deleteTransaction = function (id) {
+      const yd = getYearData();
+      yd.transactions = yd.transactions.filter(t => t.id !== id);
+      persistState();
+      renderAll();
+      showToast("Операция удалена", "info");
+    };
+
+    window.openMatrixCellModal = function (type, mi, ci) {
+      const yd = getYearData();
+      const baseVal = type === "expense" ? yd.baseExpenses[mi][ci] : yd.baseReimbursements[mi][ci];
+      const title = `${type === "expense" ? "Трата" : "Возмещение"}: ${yd.categories[ci]} (${MONTHS_FULL[mi]})`;
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-4">${escapeHtml(title)}</h3>
+        <div class="space-y-4">
+          <div class="bg-card2 border border-border rounded-xl p-3.5">
+            <label class="block text-xs text-gray-400 mb-1.5">Быстро добавить сумму в ленту (можно формулой: 150+240.5)</label>
+            <div class="flex gap-2">
+              <input id="cellAddExpr" type="text" placeholder="Например: 450+120" class="flex-1 bg-bg border border-border rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+              <button onclick="submitCellAdd('${type}', ${mi}, ${ci})" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold text-sm transition">+ Добавить</button>
+            </div>
+          </div>
+          <div class="bg-card2 border border-border rounded-xl p-3.5">
+            <label class="block text-xs text-gray-400 mb-1.5">Или изменить базовое значение ячейки (₽)</label>
+            <div class="flex gap-2">
+              <input id="cellBaseVal" type="text" value="${baseVal}" class="flex-1 bg-bg border border-border rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
+              <button onclick="submitCellBase('${type}', ${mi}, ${ci})" class="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white font-semibold text-sm transition">Сохранить</button>
+            </div>
+          </div>
+          <button onclick="closeModal()" class="w-full py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm transition">Закрыть</button>
+        </div>
+      `);
+    };
+
+    window.submitCellAdd = function (type, mi, ci) {
+      const val = evalMathExpr(document.getElementById("cellAddExpr").value);
+      if (val <= 0) { showToast("Введите корректную сумму > 0", "error"); return; }
+      getYearData().transactions.push({
+        id: "tx_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        type, month: mi, categoryIndex: ci, amount: val, comment: "", date: new Date().toISOString().slice(0, 10), createdAt: Date.now()
+      });
+      persistState();
+      closeModal();
+      renderAll();
+      showToast(`Добавлено ${fmtMoney(val, 2)}`);
+    };
+
+    window.submitCellBase = function (type, mi, ci) {
+      const val = evalMathExpr(document.getElementById("cellBaseVal").value);
+      const yd = getYearData();
+      if (type === "expense") yd.baseExpenses[mi][ci] = val;
+      else yd.baseReimbursements[mi][ci] = val;
+      persistState();
+      closeModal();
+      renderAll();
+      showToast("Базовое значение обновлено");
+    };
+
+    // =========================================================================
+    // TAB 3: ЧИСТЫЕ ЗАТРАТЫ (ПЛАН / ФАКТ)
+    // =========================================================================
+    function renderNetExpenses(container) {
+      const yd = getYearData();
+      const m = computeYearMetrics(yd);
+      const isAll = netFilterMonth === "all";
+      const mi = isAll ? -1 : Number(netFilterMonth);
+
+      const cardsHtml = yd.categories.map((cat, ci) => {
+        const fact = isAll ? m.catNetTotals[ci] : m.net[mi][ci];
+        const plan = isAll ? m.catPlanTotals[ci] : Number(yd.expensePlan[mi][ci] || 0);
+        const diff = plan - fact;
+        const pct = plan > 0 ? (fact / plan * 100) : (fact > 0 ? 100 : 0);
+        const barColor = pct > 100 ? "bg-rose-500" : pct >= 85 ? "bg-amber-400" : "bg-emerald-500";
+        const textColor = pct > 100 ? "text-rose-400" : pct >= 85 ? "text-amber-400" : "text-emerald-400";
+
+        return `
+          <div class="bg-card border border-border rounded-2xl p-4 flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div class="text-sm font-semibold text-white leading-tight">${escapeHtml(cat)}</div>
+              <span class="text-xs font-bold ${textColor} tabular shrink-0">${pct.toFixed(0)}%</span>
+            </div>
+            <div class="w-full h-2 bg-gray-800 rounded-full overflow-hidden mb-2.5">
+              <div class="h-full ${barColor} rounded-full transition-all" style="width:${Math.min(100, Math.max(0, pct))}%"></div>
+            </div>
+            <div class="flex items-center justify-between text-xs tabular">
+              <span class="text-gray-300 font-medium">${fmtMoney(fact)} <span class="text-gray-500">/ ${fmtMoney(plan)}</span></span>
+              <span class="${diff >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${diff >= 0 ? 'Ост: ' + fmtNum(diff) : 'Перерасх: ' + fmtNum(Math.abs(diff))} ₽</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      container.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs sm:text-sm text-gray-400">Формула: <span class="text-white font-medium">Чистые затраты = Траты − Возмещения</span></div>
+          <select onchange="setNetMonth(this.value)" class="bg-card border border-border rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500">
+            <option value="all" ${isAll?"selected":""}>Весь ${state.currentYear} год</option>
+            ${MONTHS_FULL.map((name, i) => `<option value="${i}" ${netFilterMonth===String(i)?"selected":""}>${name}</option>`).join("")}
+          </select>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          ${cardsHtml}
+        </div>
+
+        <!-- Summary 12x17 Table -->
+        <div class="bg-card border border-border rounded-2xl overflow-hidden">
+          <div class="p-4 border-b border-border">
+            <h2 class="text-sm sm:text-base font-semibold text-white">Сводная таблица чистых затрат (${state.currentYear})</h2>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-right border-collapse">
+              <thead>
+                <tr class="bg-card2 text-gray-400 border-b border-border">
+                  <th class="sticky-col-head text-left py-2.5 px-3 font-medium min-w-[170px]">Категория</th>
+                  ${MONTHS.map(mn => `<th class="py-2.5 px-2.5 font-medium">${mn}</th>`).join("")}
+                  <th class="py-2.5 px-3 font-semibold text-white">ВСЕГО</th>
+                  <th class="py-2.5 px-3 font-medium">Откл. от плана</th>
+                  <th class="py-2.5 px-3 font-medium">% от плана</th>
+                  <th class="py-2.5 px-3 font-medium">Среднее/мес</th>
+                  <th class="py-2.5 px-3 font-medium">Разн. со ср. плана</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/60 tabular">
+                ${yd.categories.map((cat, ci) => {
+                  const total = m.catNetTotals[ci];
+                  const plan = m.catPlanTotals[ci];
+                  const dev = total - plan;
+                  const pct = plan > 0 ? (total / plan * 100) : 0;
+                  const avg = total / 12;
+                  const avgPlan = plan / 12;
+                  const avgDiff = avg - avgPlan;
+                  return `
+                    <tr class="hover:bg-card2/50">
+                      <td class="sticky-col text-left py-2 px-3 font-medium text-gray-200 whitespace-nowrap">${escapeHtml(cat)}</td>
+                      ${MONTHS.map((_, mIdx) => `<td class="py-2 px-2.5 ${m.net[mIdx][ci] > 0 ? 'text-gray-300' : 'text-gray-600'}">${m.net[mIdx][ci] !== 0 ? fmtNum(m.net[mIdx][ci]) : '—'}</td>`).join("")}
+                      <td class="py-2 px-3 font-semibold text-white">${fmtNum(total)}</td>
+                      <td class="py-2 px-3 ${dev <= 0 ? 'text-emerald-400' : 'text-rose-400'}">${dev > 0 ? '+' : ''}${fmtNum(dev)}</td>
+                      <td class="py-2 px-3 ${pct > 100 ? 'text-rose-400' : 'text-emerald-400'}">${pct.toFixed(1)}%</td>
+                      <td class="py-2 px-3 text-gray-300">${fmtNum(avg)}</td>
+                      <td class="py-2 px-3 ${avgDiff <= 0 ? 'text-emerald-400' : 'text-rose-400'}">${avgDiff > 0 ? '+' : ''}${fmtNum(avgDiff)}</td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+              <tfoot class="bg-card2 font-semibold border-t-2 border-border tabular">
+                <tr>
+                  <td class="sticky-col-head text-left py-3 px-3 text-white">ИТОГО</td>
+                  ${m.monthNetTotals.map(t => `<td class="py-3 px-2.5 text-gray-200">${fmtNum(t)}</td>`).join("")}
+                  <td class="py-3 px-3 text-white">${fmtNum(m.catNetTotals.reduce((a,b)=>a+b,0))}</td>
+                  ${(() => {
+                    const totNet = m.catNetTotals.reduce((a,b)=>a+b,0);
+                    const totPl = m.catPlanTotals.reduce((a,b)=>a+b,0);
+                    const dev = totNet - totPl;
+                    const pct = totPl > 0 ? totNet / totPl * 100 : 0;
+                    return `
+                      <td class="py-3 px-3 ${dev<=0?'text-emerald-400':'text-rose-400'}">${dev>0?'+':''}${fmtNum(dev)}</td>
+                      <td class="py-3 px-3 ${pct>100?'text-rose-400':'text-emerald-400'}">${pct.toFixed(1)}%</td>
+                      <td class="py-3 px-3 text-gray-200">${fmtNum(totNet/12)}</td>
+                      <td class="py-3 px-3 ${dev<=0?'text-emerald-400':'text-rose-400'}">${dev>0?'+':''}${fmtNum(dev/12)}</td>
+                    `;
+                  })()}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    window.setNetMonth = function (v) { netFilterMonth = v; renderAll(); };
+
+    // =========================================================================
+    // TAB 4: ДОХОДЫ, ЗП И КОПИЛКИ
+    // =========================================================================
+    function renderIncomeAndSavings(container) {
+      const yd = getYearData();
+      const m = computeYearMetrics(yd);
+      const totalMoney = getTotalAccountsMoney();
+      const totalMonthlyInterest = state.accounts.reduce((sum, acc) => {
+        const tot = Number(acc.invested || 0) + Number(acc.interest || 0);
+        return sum + (acc.rate > 0 && tot > 0 ? (tot * (acc.rate / 100) / 12) : 0);
+      }, 0);
+      const sc = state.salaryCalc;
+      const netBase = sc.grossSalary * 0.87;
+
+      container.innerHTML = `
+        <!-- Accounts & Piggy Banks -->
+        <div class="bg-card border border-border rounded-2xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-sm sm:text-base font-semibold text-white">Счета и Копилки</h2>
+              <p class="text-xs text-gray-400">Авторасчёт ежемесячных процентов и управление остатками</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="px-3.5 py-2 rounded-xl bg-cyan-500/10 border border-cyan-500/30">
+                <span class="text-xs text-cyan-300 mr-1.5">Ожидаемый % в мес:</span>
+                <span class="text-sm sm:text-base font-bold text-cyan-400 tabular">+${fmtMoney(totalMonthlyInterest, 2)}</span>
+              </div>
+              <div class="px-4 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30">
+                <span class="text-xs text-emerald-300 mr-2">Всего денег:</span>
+                <span class="text-base sm:text-lg font-bold text-emerald-400 tabular">${fmtMoney(totalMoney, 2)}</span>
+              </div>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-right border-collapse">
+              <thead>
+                <tr class="bg-card2 text-gray-400 border-b border-border">
+                  <th class="sticky-col-head text-left py-2.5 px-3 font-medium">Месяц</th>
+                  <th class="py-2.5 px-3 font-medium">Раб. дней</th>
+                  <th class="py-2.5 px-3 font-medium">Дней 1-й пол.</th>
+                  <th class="py-2.5 px-3 font-medium text-cyan-400">Аванс (23-го)</th>
+                  <th class="py-2.5 px-3 font-medium text-emerald-400">ЗП (8-го)</th>
+                  <th class="py-2.5 px-3 font-medium text-indigo-400">Начислено факт (${state.currentYear})</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/60 tabular">
+                ${MONTHS_FULL.map((mn, mi) => {
+                  const wd = sc.workDays[mi] || { total: 21, firstHalf: 10 };
+                  const adv = wd.total > 0 ? (netBase / wd.total * wd.firstHalf) : 0;
+                  const rest = Math.max(0, sc.targetTotalSalary - adv);
+                  return `
+                    <tr class="hover:bg-card2/50">
+                      <td class="sticky-col text-left py-2 px-3 font-medium text-gray-200">${mn}</td>
+                      <td class="py-1.5 px-2"><input type="number" value="${wd.total}" onchange="updateWorkDay(${mi},'total',this.value)" class="w-16 bg-bg/60 border border-border/70 rounded-lg px-2 py-1 text-right text-gray-200" /></td>
+                      <td class="py-1.5 px-2"><input type="number" value="${wd.firstHalf}" onchange="updateWorkDay(${mi},'firstHalf',this.value)" class="w-16 bg-bg/60 border border-border/70 rounded-lg px-2 py-1 text-right text-gray-200" /></td>
+                      <td class="py-2 px-3 text-cyan-400 font-medium">${fmtMoney(adv, 2)}</td>
+                      <td class="py-2 px-3 text-emerald-400 font-medium">${fmtMoney(rest, 2)}</td>
+                      <td class="py-1.5 px-2"><input type="number" step="0.01" value="${yd.accruedSalary[mi] || 0}" onchange="updateAccruedSalary(${mi}, this.value)" class="w-28 bg-bg/60 border border-border/70 rounded-lg px-2 py-1 text-right text-indigo-300 font-semibold" /></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    window.updateIncomeField = function (mi, field, val) {
+      const yd = getYearData();
+      yd.incomes[mi][field] = field === "comment" ? val : (Number(val) || 0);
+      persistState();
+      renderAll();
+    };
+    window.updateSalaryCalc = function (field, val) {
+      state.salaryCalc[field] = Number(val) || 0;
+      persistState();
+      renderAll();
+    };
+    window.updateWorkDay = function (mi, field, val) {
+      state.salaryCalc.workDays[mi][field] = Number(val) || 0;
+      persistState();
+      renderAll();
+    };
+    window.updateAccruedSalary = function (mi, val) {
+      getYearData().accruedSalary[mi] = Number(val) || 0;
+      persistState();
+    };
+    window.accrueInterest = function (accId) {
+      const acc = state.accounts.find(a => a.id === accId);
+      if (!acc) return;
+      const total = Number(acc.invested || 0) + Number(acc.interest || 0);
+      if (total <= 0) { showToast("Нет положительного остатка для начисления %", "info"); return; }
+      const add = Math.round((total * (acc.rate / 100) / 12) * 100) / 100;
+      acc.interest = Math.round((Number(acc.interest || 0) + add) * 100) / 100;
+      persistState();
+      renderAll();
+      showToast(`Начислено +${fmtMoney(add, 2)} на «${acc.name}»`);
+    };
+    window.openAccountModal = function (accId) {
+      const acc = state.accounts.find(a => a.id === accId);
+      if (!acc) return;
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-4">${escapeHtml(acc.name)}</h3>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Сумма пополнения (+) или снятия (−), ₽</label>
+            <input id="accDelta" type="text" placeholder="Например: 15000 или -5000" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          ${acc.type === 'savings' ? `
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Годовая ставка (%)</label>
+              <input id="accRate" type="number" step="0.1" value="${acc.rate}" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+          ` : ""}
+          <div class="flex gap-2 pt-2">
+            <button onclick="submitAccountMove('${acc.id}')" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold text-sm transition">Применить</button>
+            <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 text-sm transition">Отмена</button>
+          </div>
+        </div>
+      `);
+    };
+    window.submitAccountMove = function (accId) {
+      const acc = state.accounts.find(a => a.id === accId);
+      if (!acc) return;
+      const delta = evalMathExpr(document.getElementById("accDelta").value);
+      acc.invested = Math.round((Number(acc.invested || 0) + delta) * 100) / 100;
+      const rateEl = document.getElementById("accRate");
+      if (rateEl) acc.rate = Number(rateEl.value) || 0;
+      persistState();
+      closeModal();
+      renderAll();
+      showToast("Счёт обновлён");
+    };
+
+    // =========================================================================
+    // TAB 5: ПРОЕКТЫ И ПОЕЗДКИ
+    // =========================================================================
+    function renderProjects(container) {
+      const yd = getYearData();
+      const m = computeYearMetrics(yd);
+      const totalPlan = m.monthProjectsPlan.reduce((a, b) => a + b, 0);
+      const totalFact = m.monthProjectTotals.reduce((a, b) => a + b, 0);
+
+      // Group projects by month
+      const grouped = Array.from({ length: 12 }, () => []);
+      yd.projects.forEach(p => { if (p.month >= 0 && p.month < 12) grouped[p.month].push(p); });
+
+      container.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap gap-3">
+            <div class="bg-card border border-border rounded-xl px-4 py-2.5">
+              <div class="text-[11px] text-gray-400">План поездок (${state.currentYear})</div>
+              <div class="text-base font-bold text-white tabular">${fmtMoney(totalPlan)}</div>
+            </div>
+            <div class="bg-card border border-border rounded-xl px-4 py-2.5">
+              <div class="text-[11px] text-gray-400">Факт поездок</div>
+              <div class="text-base font-bold text-rose-400 tabular">${fmtMoney(totalFact, 2)}</div>
+            </div>
+            <div class="bg-card border border-border rounded-xl px-4 py-2.5">
+              <div class="text-[11px] text-gray-400">Отклонение</div>
+              <div class="text-base font-bold ${(totalFact - totalPlan) <= 0 ? 'text-emerald-400' : 'text-rose-400'} tabular">${(totalFact - totalPlan) > 0 ? '+' : ''}${fmtMoney(totalFact - totalPlan, 2)}</div>
+            </div>
+          </div>
+          <button onclick="openProjectModal()" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold text-xs sm:text-sm transition">+ Добавить расход в поездку</button>
+        </div>
+
+        <!-- 12-Month Summary -->
+        <div class="bg-card border border-border rounded-2xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-right border-collapse tabular">
+              <thead>
+                <tr class="bg-card2 text-gray-400 border-b border-border">
+                  <th class="sticky-col-head text-left py-2.5 px-3 font-medium">Показатель</th>
+                  ${MONTHS.map(mn => `<th class="py-2.5 px-2.5 font-medium">${mn}</th>`).join("")}
+                  <th class="py-2.5 px-3 font-semibold text-white">ИТОГО</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/60">
+                <tr>
+                  <td class="sticky-col text-left py-2 px-3 text-gray-300">План</td>
+                  ${m.monthProjectsPlan.map(v => `<td class="py-2 px-2.5 text-gray-400">${v > 0 ? fmtNum(v) : '—'}</td>`).join("")}
+                  <td class="py-2 px-3 font-semibold text-gray-200">${fmtNum(totalPlan)}</td>
+                </tr>
+                <tr>
+                  <td class="sticky-col text-left py-2 px-3 text-rose-400 font-medium">Факт</td>
+                  ${m.monthProjectTotals.map(v => `<td class="py-2 px-2.5 ${v > 0 ? 'text-rose-400 font-medium' : 'text-gray-600'}">${v > 0 ? fmtNum(v) : '—'}</td>`).join("")}
+                  <td class="py-2 px-3 font-semibold text-rose-400">${fmtNum(totalFact)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Monthly Trip Details -->
+        <div class="space-y-4">
+          ${grouped.map((items, mi) => {
+            if (items.length === 0) return "";
+            const mSum = m.monthProjectTotals[mi];
+            return `
+              <div class="bg-card border border-border rounded-2xl overflow-hidden">
+                <div class="px-4 py-3 bg-card2 border-b border-border flex items-center justify-between">
+                  <span class="text-sm font-semibold text-white">${MONTHS_FULL[mi]} ${state.currentYear}</span>
+                  <span class="text-sm font-bold text-rose-400 tabular">${fmtMoney(mSum, 2)}</span>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-xs text-right border-collapse tabular">
+                    <thead>
+                      <tr class="text-gray-400 border-b border-border/60">
+                        <th class="text-left py-2 px-4 font-medium">Статья</th>
+                        <th class="text-left py-2 px-3 font-medium">Поездка / Комментарий</th>
+                        <th class="py-2 px-3 font-medium">Валюта × Курс</th>
+                        <th class="py-2 px-3 font-medium">Сумма (₽)</th>
+                        <th class="py-2 px-3 font-medium">Возмещение</th>
+                        <th class="py-2 px-3 font-semibold text-white">Итого (₽)</th>
+                        <th class="py-2 px-3"></th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border/40">
+                      ${items.map(p => {
+                        const tot = (Number(p.currencyAmount||0)*Number(p.rate||1)) + Number(p.rubAmount||0) - Number(p.reimbursement||0);
+                        return `
+                          <tr class="hover:bg-card2/40">
+                            <td class="text-left py-2 px-4 text-gray-200 font-medium">${escapeHtml(p.category)}</td>
+                            <td class="text-left py-2 px-3 text-gray-400">${escapeHtml(p.comment || '—')}</td>
+                            <td class="py-2 px-3 text-gray-400">${p.currencyAmount > 0 ? `${fmtNum(p.currencyAmount,2)} × ${p.rate}` : '—'}</td>
+                            <td class="py-2 px-3 text-gray-200">${fmtNum(p.rubAmount, 2)}</td>
+                            <td class="py-2 px-3 text-cyan-400">${p.reimbursement > 0 ? '−' + fmtNum(p.reimbursement, 2) : '—'}</td>
+                            <td class="py-2 px-3 font-semibold text-white">${fmtNum(tot, 2)}</td>
+                            <td class="py-2 px-3">
+                              <button onclick="deleteProjectItem('${p.id}')" class="text-gray-500 hover:text-rose-400 transition" title="Удалить">✕</button>
+                            </td>
+                          </tr>
+                        `;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `;
+          }).join("")}
+          ${yd.projects.length === 0 ? `<div class="bg-card border border-border rounded-2xl p-8 text-center text-sm text-gray-400">В ${state.currentYear} году пока нет записей по поездкам.</div>` : ""}
+        </div>
+      `;
+    }
+
+    window.openProjectModal = function () {
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-4">Новый расход в поездку (${state.currentYear})</h3>
+        <div class="space-y-3 text-sm">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Месяц</label>
+              <select id="projMonth" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white">
+                ${MONTHS_FULL.map((mn, i) => `<option value="${i}">${mn}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Статья расхода</label>
+              <input id="projCat" type="text" placeholder="Авиабилеты, Жилье..." class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Сумма в валюте</label>
+              <input id="projCur" type="number" step="0.01" value="0" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Курс</label>
+              <input id="projRate" type="number" step="0.01" value="1" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Сумма в рублях (₽)</label>
+              <input id="projRub" type="text" placeholder="0" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Возмещение (₽)</label>
+              <input id="projReimb" type="text" placeholder="0" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Поездка / Комментарий</label>
+            <input id="projComment" type="text" placeholder="Например: Япония, отель" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white" />
+          </div>
+          <div class="flex gap-2 pt-2">
+            <button onclick="submitProjectItem()" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold transition">Добавить</button>
+            <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-gray-800 text-gray-300 transition">Отмена</button>
+          </div>
+        </div>
+      `);
+    };
+
+    window.submitProjectItem = function () {
+      const cat = document.getElementById("projCat").value.trim();
+      if (!cat) { showToast("Укажите статью расхода", "error"); return; }
+      getYearData().projects.push({
+        id: "p_" + Date.now(),
+        month: Number(document.getElementById("projMonth").value),
+        category: cat,
+        currencyAmount: Number(document.getElementById("projCur").value) || 0,
+        rate: Number(document.getElementById("projRate").value) || 1,
+        rubAmount: evalMathExpr(document.getElementById("projRub").value),
+        reimbursement: evalMathExpr(document.getElementById("projReimb").value),
+        comment: document.getElementById("projComment").value.trim()
+      });
+      persistState();
+      closeModal();
+      renderAll();
+      showToast("Расход в поездку добавлен");
+    };
+
+    window.deleteProjectItem = function (id) {
+      const yd = getYearData();
+      yd.projects = yd.projects.filter(p => p.id !== id);
+      persistState();
+      renderAll();
+      showToast("Запись удалена", "info");
+    };
+
+    // =========================================================================
+    // TAB 6: БЮДЖЕТ ПЛАН
+    // =========================================================================
+    function renderBudgetPlan(container) {
+      const yd = getYearData();
+      const m = computeYearMetrics(yd);
+      const targetSavingsPct = 100 - Number(yd.targetExpenseRatio || 90);
+      const targetSavingsRub = m.totalPlanInc * (targetSavingsPct / 100);
+
+      container.innerHTML = `
+        <div class="bg-card border border-border rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="flex items-center gap-2 bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm">
+              <span class="text-gray-400">Целевой % расходов:</span>
+              <input type="number" min="1" max="100" value="${yd.targetExpenseRatio}" onchange="updateTargetRatio(this.value)" class="w-14 bg-bg border border-border rounded-lg px-2 py-1 text-right text-white font-semibold tabular" />
+              <span class="text-gray-400">% (остаток ${targetSavingsPct}%)</span>
+            </div>
+            <div class="text-xs sm:text-sm">
+              <span class="text-gray-400">Целевое накопление за год: </span>
+              <span class="font-bold text-emerald-400 tabular">${fmtMoney(targetSavingsRub)}</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="openAddCategoryModal()" class="px-3.5 py-2 rounded-xl bg-card2 hover:bg-gray-800 border border-border text-xs font-medium text-gray-200 transition">+ Новая категория</button>
+            <button onclick="copyPlan2026To2027()" class="px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-xs font-semibold text-indigo-300 transition">Скопировать план 2026 → 2027</button>
+          </div>
+        </div>
+
+        <div class="bg-card border border-border rounded-2xl overflow-hidden">
+          <div class="p-4 border-b border-border flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm sm:text-base font-semibold text-white">Плановые доходы, расходы и проекты (${state.currentYear})</h2>
+            <div class="flex items-center gap-2 text-xs">
+              <span class="text-gray-400">Применить месяц на остальные:</span>
+              <select id="applyMonthSrc" class="bg-card2 border border-border rounded-lg px-2 py-1 text-white">
+                ${MONTHS.map((mn, i) => `<option value="${i}" ${i===1?'selected':''}>${mn}</option>`).join("")}
+              </select>
+              <button onclick="applyMonthPlanToRest()" class="px-3 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold hover:bg-emerald-500/25 transition">Применить</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-right border-collapse tabular">
+              <thead>
+                <tr class="bg-card2 text-gray-400 border-b border-border">
+                  <th class="sticky-col-head text-left py-2.5 px-3 font-medium min-w-[175px]">Статья</th>
+                  ${MONTHS.map(mn => `<th class="py-2.5 px-2 font-medium">${mn}</th>`).join("")}
+                  <th class="py-2.5 px-3 font-semibold text-white">ИТОГО</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/60">
+                <!-- Planned Income Row -->
+                <tr class="bg-emerald-500/5">
+                  <td class="sticky-col text-left py-2 px-3 font-semibold text-emerald-400">План доходов</td>
+                  ${yd.incomePlan.map((v, mi) => `<td class="py-1.5 px-1"><input type="number" value="${v}" onchange="updatePlanIncome(${mi}, this.value)" class="w-20 bg-bg/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-emerald-300 font-medium" /></td>`).join("")}
+                  <td class="py-2 px-3 font-bold text-emerald-400">${fmtNum(m.totalPlanInc)}</td>
+                </tr>
+                <!-- Planned Expenses by Category -->
+                ${yd.categories.map((cat, ci) => `
+                  <tr class="hover:bg-card2/40">
+                    <td class="sticky-col text-left py-2 px-3 text-gray-200 whitespace-nowrap">${escapeHtml(cat)}</td>
+                    ${MONTHS.map((_, mi) => `<td class="py-1.5 px-1"><input type="number" value="${yd.expensePlan[mi][ci] || 0}" onchange="updatePlanExpense(${mi}, ${ci}, this.value)" class="w-20 bg-bg/50 border border-border/50 rounded-lg px-1.5 py-1 text-right text-gray-200" /></td>`).join("")}
+                    <td class="py-2 px-3 font-semibold text-white">${fmtNum(m.catPlanTotals[ci])}</td>
+                  </tr>
+                `).join("")}
+                <!-- Planned Projects Row -->
+                <tr class="bg-indigo-500/5">
+                  <td class="sticky-col text-left py-2 px-3 font-semibold text-indigo-300">План проектов / поездок</td>
+                  ${yd.projectsPlan.map((v, mi) => `<td class="py-1.5 px-1"><input type="number" value="${v}" onchange="updatePlanProjects(${mi}, this.value)" class="w-20 bg-bg/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-indigo-300 font-medium" /></td>`).join("")}
+                  <td class="py-2 px-3 font-bold text-indigo-300">${fmtNum(m.monthProjectsPlan.reduce((a,b)=>a+b,0))}</td>
+                </tr>
+              </tbody>
+              <tfoot class="bg-card2 font-semibold border-t-2 border-border">
+                <tr>
+                  <td class="sticky-col-head text-left py-3 px-3 text-white">ИТОГО плановых расходов</td>
+                  ${m.rows.map(r => `<td class="py-3 px-2 text-rose-400">${fmtNum(r.planExp)}</td>`).join("")}
+                  <td class="py-3 px-3 text-rose-400">${fmtNum(m.totalPlanExp)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    window.updateTargetRatio = function (val) {
+      getYearData().targetExpenseRatio = Math.min(100, Math.max(1, Number(val) || 90));
+      persistState();
+      renderAll();
+    };
+    window.updatePlanIncome = function (mi, val) {
+      getYearData().incomePlan[mi] = Number(val) || 0;
+      persistState();
+      renderAll();
+    };
+    window.updatePlanExpense = function (mi, ci, val) {
+      getYearData().expensePlan[mi][ci] = Number(val) || 0;
+      persistState();
+      renderAll();
+    };
+    window.updatePlanProjects = function (mi, val) {
+      getYearData().projectsPlan[mi] = Number(val) || 0;
+      persistState();
+      renderAll();
+    };
+    window.applyMonthPlanToRest = function () {
+      const src = Number(document.getElementById("applyMonthSrc").value);
+      const yd = getYearData();
+      for (let m = src + 1; m < 12; m++) {
+        yd.expensePlan[m] = [...yd.expensePlan[src]];
+        yd.incomePlan[m] = yd.incomePlan[src];
+      }
+      persistState();
+      renderAll();
+      showToast(`План с ${MONTHS_FULL[src]} применён на последующие месяцы`);
+    };
+    window.copyPlan2026To2027 = function () {
+      const y26 = state.years["2026"];
+      const y27 = state.years["2027"];
+      y27.incomePlan = [...y26.incomePlan];
+      y27.expensePlan = JSON.parse(JSON.stringify(y26.expensePlan));
+      y27.projectsPlan = [...y26.projectsPlan];
+      y27.targetExpenseRatio = y26.targetExpenseRatio;
+      persistState();
+      renderAll();
+      showToast("План из 2026 скопирован в 2027 год");
+    };
+    window.openAddCategoryModal = function () {
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-4">Добавить новую категорию</h3>
+        <input id="newCatName" type="text" placeholder="Название категории" class="w-full bg-bg border border-border rounded-xl px-3 py-2.5 text-sm text-white mb-4 focus:outline-none focus:border-emerald-500" />
+        <div class="flex gap-2">
+          <button onclick="submitNewCategory()" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold text-sm transition">Добавить</button>
+          <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-gray-800 text-gray-300 text-sm transition">Отмена</button>
+        </div>
+      `);
+    };
+    window.submitNewCategory = function () {
+      const name = document.getElementById("newCatName").value.trim();
+      if (!name) return;
+      const yd = getYearData();
+      yd.categories.push(name);
+      for (let m = 0; m < 12; m++) {
+        yd.expensePlan[m].push(0);
+        yd.baseExpenses[m].push(0);
+        yd.baseReimbursements[m].push(0);
+      }
+      persistState();
+      closeModal();
+      renderAll();
+      showToast(`Категория «${name}» добавлена`);
+    };
+
+    // =========================================================================
+    // GLOBAL QUICK ADD MODAL & AUTH MODAL
+    // =========================================================================
+    function openModal(html) {
+      document.getElementById("modalBox").innerHTML = html;
+      document.getElementById("modalOverlay").classList.remove("hidden");
+    }
+    window.closeModal = function () {
+      document.getElementById("modalOverlay").classList.add("hidden");
+    };
+
+    window.openQuickAddModal = function () {
+      const yd = getYearData();
+      const curMonth = new Date().getMonth();
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-4">Новая операция (${state.currentYear})</h3>
+        <div class="space-y-3 text-sm">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label class="cursor-pointer">
+              <input type="radio" name="qaType" value="expense" checked onchange="toggleQaFields()" class="peer hidden" />
+              <div class="py-2 text-center rounded-xl border border-border bg-bg peer-checked:bg-rose-500/20 peer-checked:border-rose-500 peer-checked:text-rose-300 font-semibold text-xs transition">Трата</div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="qaType" value="reimbursement" onchange="toggleQaFields()" class="peer hidden" />
+              <div class="py-2 text-center rounded-xl border border-border bg-bg peer-checked:bg-cyan-500/20 peer-checked:border-cyan-500 peer-checked:text-cyan-300 font-semibold text-xs transition">Возмещение</div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="qaType" value="income" onchange="toggleQaFields()" class="peer hidden" />
+              <div class="py-2 text-center rounded-xl border border-border bg-bg peer-checked:bg-emerald-500/20 peer-checked:border-emerald-500 peer-checked:text-emerald-300 font-semibold text-xs transition">Доход</div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="qaType" value="trip" onchange="toggleQaFields()" class="peer hidden" />
+              <div class="py-2 text-center rounded-xl border border-border bg-bg peer-checked:bg-amber-500/20 peer-checked:border-amber-500 peer-checked:text-amber-300 font-semibold text-xs transition">Поездка</div>
+            </label>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Месяц</label>
+              <select id="qaMonth" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white">
+                ${MONTHS_FULL.map((mn, i) => `<option value="${i}" ${i===curMonth?'selected':''}>${mn}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-400 mb-1">Дата</label>
+              <input id="qaDate" type="date" value="${new Date().toISOString().slice(0,10)}" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white" />
+            </div>
+          </div>
+          <div id="qaCatWrap">
+            <label class="block text-xs text-gray-400 mb-1">Категория</label>
+            <select id="qaCat" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white">
+              ${yd.categories.map((c, i) => `<option value="${i}">${escapeHtml(c)}</option>`).join("")}
+            </select>
+          </div>
+          <div id="qaIncomeSourceWrap" class="hidden">
+            <label class="block text-xs text-gray-400 mb-1">Источник дохода</label>
+            <select id="qaIncomeSource" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white">
+              <option value="dominant">Доминант (ЗП / Аванс)</option>
+              <option value="cashback">Кэшбек</option>
+              <option value="other">Иное / Командировочные</option>
+            </select>
+          </div>
+          <div id="qaTripCatWrap" class="hidden">
+            <label class="block text-xs text-gray-400 mb-1">Статья поездки</label>
+            <input id="qaTripCat" type="text" placeholder="Билеты, Жилье, Рестораны..." class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Сумма (можно формулой: 150+240.5)</label>
+            <input id="qaAmount" type="text" placeholder="0" autofocus class="w-full bg-bg border border-border rounded-xl px-3 py-2.5 text-base font-semibold text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-gray-400 mb-1">Комментарий</label>
+            <input id="qaComment" type="text" placeholder="Необязательно" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-white" />
+          </div>
+          <div class="flex gap-2 pt-2">
+            <button onclick="submitQuickAdd()" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold transition">Сохранить</button>
+            <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-gray-800 text-gray-300 transition">Отмена</button>
+          </div>
+        </div>
+      `);
+    };
+
+    window.toggleQaFields = function () {
+      const type = document.querySelector('input[name="qaType"]:checked')?.value || "expense";
+      document.getElementById("qaCatWrap").classList.toggle("hidden", type === "income" || type === "trip");
+      document.getElementById("qaIncomeSourceWrap").classList.toggle("hidden", type !== "income");
+      document.getElementById("qaTripCatWrap").classList.toggle("hidden", type !== "trip");
+    };
+
+    window.submitQuickAdd = function () {
+      const type = document.querySelector('input[name="qaType"]:checked').value;
+      const amount = evalMathExpr(document.getElementById("qaAmount").value);
+      const month = Number(document.getElementById("qaMonth").value);
+      const comment = document.getElementById("qaComment").value.trim();
+      if (amount <= 0) { showToast("Введите сумму больше 0", "error"); return; }
+
+      const yd = getYearData();
+      if (type === "income") {
+        const src = document.getElementById("qaIncomeSource").value;
+        yd.incomes[month][src] = Math.round((Number(yd.incomes[month][src] || 0) + amount) * 100) / 100;
+        if (comment) yd.incomes[month].comment = yd.incomes[month].comment ? `${yd.incomes[month].comment}; ${comment}` : comment;
+        showToast(`Доход +${fmtMoney(amount, 2)} добавлен`);
+      } else if (type === "trip") {
+        const tripCat = document.getElementById("qaTripCat").value.trim() || "Поездка";
+        yd.projects.push({
+          id: "p_" + Date.now(),
+          month,
+          category: tripCat,
+          currencyAmount: 0,
+          rate: 1,
+          rubAmount: amount,
+          reimbursement: 0,
+          comment
+        });
+        showToast(`Расход в поездку ${fmtMoney(amount, 2)} добавлен`);
+      } else {
+        yd.transactions.push({
+          id: "tx_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+          type,
+          month,
+          categoryIndex: Number(document.getElementById("qaCat").value),
+          amount,
+          comment,
+          date: document.getElementById("qaDate").value,
+          createdAt: Date.now()
+        });
+        showToast(`${type === "expense" ? "Трата" : "Возмещение"} ${fmtMoney(amount, 2)} добавлено`);
+      }
+
+      persistState();
+      closeModal();
+      renderAll();
+    };
+
+    window.submitQuickAdd = function () {
+      const type = document.querySelector('input[name="qaType"]:checked').value;
+      const amount = evalMathExpr(document.getElementById("qaAmount").value);
+      if (amount <= 0) { showToast("Введите сумму больше 0", "error"); return; }
+      getYearData().transactions.push({
+        id: "tx_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        type,
+        month: Number(document.getElementById("qaMonth").value),
+        categoryIndex: Number(document.getElementById("qaCat").value),
+        amount,
+        comment: document.getElementById("qaComment").value.trim(),
+        date: document.getElementById("qaDate").value,
+        createdAt: Date.now()
+      });
+      persistState();
+      closeModal();
+      renderAll();
+      showToast(`${type === "expense" ? "Трата" : "Возмещение"} ${fmtMoney(amount, 2)} добавлено`);
+    };
+
+    window.openAuthModal = function () {
+      const isSignedIn = currentUser && !currentUser.isAnonymous;
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-2">Облачная синхронизация</h3>
+        <p class="text-xs text-gray-400 mb-4">Войдите в аккаунт, чтобы ваши данные автоматически синхронизировались между телефоном, планшетом и компьютером.</p>
+        ${isSignedIn ? `
+          <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3.5 mb-4 text-xs text-emerald-300">
+            Вы вошли как <span class="font-semibold text-white">${escapeHtml(currentUser.email || currentUser.uid)}</span>
+          </div>
+          <button onclick="handleSignOut()" class="w-full py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 font-semibold text-sm mb-2 transition">Выйти из аккаунта</button>
+        ` : `
+          <div class="space-y-3 mb-4">
+            <button onclick="handleGoogleLogin()" class="w-full py-2.5 rounded-xl bg-white hover:bg-gray-100 text-gray-900 font-semibold text-sm flex items-center justify-center gap-2 transition">
+              Войти через Google
+            </button>
+            <div class="text-center text-xs text-gray-500">или по Email и паролю</div>
+            <input id="authEmail" type="email" placeholder="Email" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-sm text-white" />
+            <input id="authPass" type="password" placeholder="Пароль (мин. 6 символов)" class="w-full bg-bg border border-border rounded-xl px-3 py-2 text-sm text-white" />
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="handleEmailLogin(false)" class="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold text-sm transition">Войти</button>
+              <button onclick="handleEmailLogin(true)" class="py-2 rounded-xl bg-card2 hover:bg-gray-800 border border-border text-gray-200 font-medium text-sm transition">Регистрация</button>
+            </div>
+          </div>
+        `}
+        <div class="border-t border-border pt-3 flex items-center justify-between gap-2">
+          <button onclick="exportJSON()" class="text-xs text-cyan-400 hover:underline">Скачать резервную копию (JSON)</button>
+          <button onclick="closeModal()" class="px-4 py-1.5 rounded-lg bg-gray-800 text-gray-300 text-xs">Закрыть</button>
+        </div>
+      `);
+    };
+
+    window.handleGoogleLogin = async function () {
+      if (!fbAuth) { showToast("Облачная авторизация недоступна в офлайн-режиме", "error"); return; }
+      try {
+        await signInWithPopup(fbAuth, new GoogleAuthProvider());
+        closeModal();
+        showToast("Вход через Google выполнен");
+      } catch (e) { showToast("Ошибка входа: " + e.message, "error"); }
+    };
+
+    window.handleEmailLogin = async function (isRegister) {
+      if (!fbAuth) { showToast("Облачная авторизация недоступна в офлайн-режиме", "error"); return; }
+      const email = document.getElementById("authEmail").value.trim();
+      const pass = document.getElementById("authPass").value;
+      if (!email || pass.length < 6) { showToast("Введите корректный email и пароль (от 6 симв.)", "error"); return; }
+      try {
+        if (isRegister) await createUserWithEmailAndPassword(fbAuth, email, pass);
+        else await signInWithEmailAndPassword(fbAuth, email, pass);
+        closeModal();
+        showToast(isRegister ? "Аккаунт создан и синхронизирован" : "Вход выполнен");
+      } catch (e) { showToast("Ошибка: " + e.message, "error"); }
+    };
+
+    window.handleSignOut = async function () {
+      if (!fbAuth) return;
+      await signOut(fbAuth);
+      await signInAnonymously(fbAuth);
+      closeModal();
+      showToast("Вы вышли из аккаунта", "info");
+    };
+
+    // =========================================================================
+    // EXPORT / IMPORT JSON
+    // =========================================================================
+    window.exportJSON = function () {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `my-budget-backup-${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Резервная копия JSON скачана");
+    };
+
+    window.importJSON = function (event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (parsed && parsed.years && parsed.years["2026"]) {
+            state = parsed;
+            if (!state.lastUpdated) state.lastUpdated = new Date().toISOString();
+            persistState(false);
+            renderAll();
+            showToast("Данные успешно импортированы");
+          } else {
+            showToast("Неверный формат файла резервной копии", "error");
+          }
+        } catch {
+          showToast("Ошибка чтения JSON файла", "error");
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    // =========================================================================
+    // BOOTSTRAP
+    // =========================================================================
+    window.onload = function () {
+      renderAll();
+      initFirebase();
+    };
+  </script>
+</body>
+</html>
