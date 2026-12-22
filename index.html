@@ -568,7 +568,13 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed && parsed.years && parsed.years["2026"] && parsed.piggyBanks && parsed.cards) {
+          if (parsed && parsed.years && parsed.years["2026"] && parsed.piggyBanks) {
+            // Аккуратная миграция: гарантируем наличие state.cards и alfa
+            if (!parsed.cards) parsed.cards = JSON.parse(JSON.stringify(DEFAULT_CARDS));
+            if (typeof parsed.cards.alfa !== "number" || !Number.isFinite(parsed.cards.alfa)) {
+              parsed.cards.alfa = DEFAULT_CARDS.alfa;
+            }
+            if (!parsed.cards.dateNote) parsed.cards.dateNote = DEFAULT_CARDS.dateNote;
             return parsed;
           }
         }
@@ -662,7 +668,13 @@
               try {
                 const parsed = JSON.parse(snap.data().payload);
                 if (parsed && parsed.years && parsed.years["2026"]) {
+                  if (!parsed.cards) parsed.cards = JSON.parse(JSON.stringify(DEFAULT_CARDS));
+                  if (typeof parsed.cards.alfa !== "number" || !Number.isFinite(parsed.cards.alfa)) {
+                    parsed.cards.alfa = DEFAULT_CARDS.alfa;
+                  }
+                  if (!parsed.cards.dateNote) parsed.cards.dateNote = DEFAULT_CARDS.dateNote;
                   state = parsed;
+                  window.state = state;
                   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
                   renderAll();
                 }
@@ -686,122 +698,224 @@
       return state.years[y];
     }
 
-    function getSavingsTotals() {
-      const cardsTotal = (Number(state.cards.tinkoff) || 0) + (Number(state.cards.alfa) || 0);
-      let piggyTotal = 0;
-      let monthlyInterest = 0;
-      const items = state.piggyBanks.map(pb => {
-        const total = (Number(pb.invested) || 0) + (Number(pb.interest) || 0);
-        const rate = Number(pb.rate) || 0;
-        const mInt = total > 0 && rate > 0 ? (total * rate / 100 / 12) : 0;
-        piggyTotal += total;
-        monthlyInterest += mInt;
-        return { ...pb, total, monthlyInterest: mInt };
-      });
-      return { cardsTotal, piggyTotal, totalMoney: cardsTotal + piggyTotal, monthlyInterest, items };
-    }
-
     function computeYearMetrics(yd) {
-      const catCount = yd.categories.length;
-      const expenses = createEmptyMatrix(12, catCount);
-      const reimbursements = createEmptyMatrix(12, catCount);
-      const net = createEmptyMatrix(12, catCount);
+      const catLen = (yd.categories || DEFAULT_CATEGORIES).length;
+      const expenses = Array.from({ length: 12 }, (_, mi) =>
+        Array.from({ length: catLen }, (__, ci) => Number(yd.baseExpenses?.[mi]?.[ci]) || 0)
+      );
+      const reimbursements = Array.from({ length: 12 }, (_, mi) =>
+        Array.from({ length: catLen }, (__, ci) => Number(yd.baseReimbursements?.[mi]?.[ci]) || 0)
+      );
+      const txExpenses = createEmptyMatrix(12, catLen);
+      const txReimbursements = createEmptyMatrix(12, catLen);
 
-      for (let m = 0; m < 12; m++) {
-        for (let c = 0; c < catCount; c++) {
-          expenses[m][c] = Number(yd.baseExpenses[m]?.[c] || 0);
-          reimbursements[m][c] = Number(yd.baseReimbursements[m]?.[c] || 0);
+      // Add individual transactions from the Operations feed on top of base Excel matrices
+      (yd.transactions || []).forEach(tx => {
+        const mi = Number(tx.month);
+        const ci = Number(tx.categoryIndex);
+        const amt = Number(tx.amount) || 0;
+        if (mi < 0 || mi > 11 || ci < 0 || ci >= catLen) return;
+        if (tx.type === "expense") {
+          expenses[mi][ci] += amt;
+          txExpenses[mi][ci] += amt;
+        } else if (tx.type === "reimbursement") {
+          reimbursements[mi][ci] += amt;
+          txReimbursements[mi][ci] += amt;
         }
-      }
-      for (const tx of yd.transactions) {
-        if (tx.month >= 0 && tx.month < 12 && tx.categoryIndex >= 0 && tx.categoryIndex < catCount) {
-          if (tx.type === "expense") expenses[tx.month][tx.categoryIndex] += Number(tx.amount || 0);
-          else if (tx.type === "reimbursement") reimbursements[tx.month][tx.categoryIndex] += Number(tx.amount || 0);
-        }
-      }
+      });
 
+      const net = Array.from({ length: 12 }, (_, mi) =>
+        Array.from({ length: catLen }, (__, ci) => expenses[mi][ci] - reimbursements[mi][ci])
+      );
+
+      const catExpTotals = Array(catLen).fill(0);
+      const catReimbTotals = Array(catLen).fill(0);
+      const catNetTotals = Array(catLen).fill(0);
+      const catPlanTotals = Array(catLen).fill(0);
+
+      const monthExpTotals = Array(12).fill(0);
+      const monthReimbTotals = Array(12).fill(0);
       const monthNetTotals = Array(12).fill(0);
       const monthExpPlanTotals = Array(12).fill(0);
-      const catNetTotals = Array(catCount).fill(0);
-      const catPlanTotals = Array(catCount).fill(0);
 
-      for (let m = 0; m < 12; m++) {
-        for (let c = 0; c < catCount; c++) {
-          net[m][c] = expenses[m][c] - reimbursements[m][c];
-          monthNetTotals[m] += net[m][c];
-          const pl = Number(yd.expensePlan[m]?.[c] || 0);
-          monthExpPlanTotals[m] += pl;
-          catNetTotals[c] += net[m][c];
-          catPlanTotals[c] += pl;
+      for (let mi = 0; mi < 12; mi++) {
+        for (let ci = 0; ci < catLen; ci++) {
+          const e = expenses[mi][ci];
+          const r = reimbursements[mi][ci];
+          const n = net[mi][ci];
+          const p = Number(yd.expensePlan?.[mi]?.[ci]) || 0;
+          catExpTotals[ci] += e;
+          catReimbTotals[ci] += r;
+          catNetTotals[ci] += n;
+          catPlanTotals[ci] += p;
+          monthExpTotals[mi] += e;
+          monthReimbTotals[mi] += r;
+          monthNetTotals[mi] += n;
+          monthExpPlanTotals[mi] += p;
         }
       }
 
-      const monthProjectTotals = Array(12).fill(0);
-      const monthProjectReimb = Array(12).fill(0);
-      for (const p of yd.projects) {
-        if (p.m >= 0 && p.m < 12) {
-          const tot = (Number(p.curr) || 0) * (Number(p.rate) || 0) + (Number(p.rub) || 0) - (Number(p.reimb) || 0);
-          monthProjectTotals[p.m] += tot;
-          monthProjectReimb[p.m] += Number(p.reimb) || 0;
+      const totalExpRegular = monthExpTotals.reduce((a, b) => a + b, 0);
+      const totalReimbRegular = monthReimbTotals.reduce((a, b) => a + b, 0);
+      const totalNetRegular = monthNetTotals.reduce((a, b) => a + b, 0);
+      const totalNetPlan = monthExpPlanTotals.reduce((a, b) => a + b, 0);
+
+      // Projects & trips: (currency * rate + rub - reimbursement)
+      const monthProjFact = Array(12).fill(0);
+      const monthProjPlan = Array.from({ length: 12 }, (_, mi) => Number(yd.projectsPlan?.[mi]) || 0);
+      let totalProjReimb = 0;
+      (yd.projects || []).forEach(p => {
+        const mi = Number(p.m);
+        const curr = Number(p.curr) || 0;
+        const rate = Number(p.rate) || 0;
+        const rub = Number(p.rub) || 0;
+        const reimb = Number(p.reimb) || 0;
+        totalProjReimb += reimb;
+        if (mi >= 0 && mi < 12) {
+          monthProjFact[mi] += curr * rate + rub - reimb;
         }
-      }
+      });
+      const totalProjFact = monthProjFact.reduce((a, b) => a + b, 0);
+      const totalProjPlan = monthProjPlan.reduce((a, b) => a + b, 0);
 
-      const monthDom = yd.incomes.map(i => Number(i.dominant) || 0);
-      const monthCashback = yd.incomes.map(i => Number(i.cashback) || 0);
-      const monthOther = yd.incomes.map(i => Number(i.other) || 0);
-      const monthIncomeFact = yd.incomes.map(i => (Number(i.dominant)||0) + (Number(i.cashback)||0) + (Number(i.other)||0));
-      const monthIncomePlan = yd.incomePlan.map(v => Number(v) || 0);
-      const monthProjectsPlan = yd.projectsPlan.map(v => Number(v) || 0);
+      // Incomes (actual includes cashback to match the Cash Flow sheet)
+      let totalDom = 0;
+      let totalCashback = 0;
+      let totalOther = 0;
+      const monthIncomePlan = Array.from({ length: 12 }, (_, mi) => {
+        const base = Number(yd.incomePlan?.[mi]) || 0;
+        const ex = yd.incomePlanExtra?.[mi];
+        return base + (Number(ex?.bonus) || 0) + (Number(ex?.tax) || 0) + (Number(ex?.other) || 0);
+      });
+      const monthIncomeFact = Array.from({ length: 12 }, (_, mi) => {
+        const inc = yd.incomes?.[mi] || {};
+        const d = Number(inc.dominant) || 0;
+        const cb = Number(inc.cashback) || 0;
+        const o = Number(inc.other) || 0;
+        totalDom += d;
+        totalCashback += cb;
+        totalOther += o;
+        return d + cb + o;
+      });
+      const totalPlanInc = monthIncomePlan.reduce((a, b) => a + b, 0);
+      const totalFactInc = monthIncomeFact.reduce((a, b) => a + b, 0);
 
-      const rows = [];
-      let cumPlan = 0, cumFact = 0;
-      for (let m = 0; m < 12; m++) {
+      // Monthly Cash Flow & cumulative balances
+      let cumPlan = 0;
+      let cumFact = 0;
+      const rows = Array.from({ length: 12 }, (_, m) => {
         const planInc = monthIncomePlan[m];
-        const planExp = monthExpPlanTotals[m] + monthProjectsPlan[m];
+        const planExp = monthExpPlanTotals[m] + monthProjPlan[m];
         const planSaldo = planInc - planExp;
         cumPlan += planSaldo;
 
         const factInc = monthIncomeFact[m];
-        const factExp = monthNetTotals[m] + monthProjectTotals[m];
+        const factExp = monthNetTotals[m] + monthProjFact[m];
         const factSaldo = factInc - factExp;
         cumFact += factSaldo;
 
-        rows.push({
-          m, planInc, planExp, planSaldo, cumPlan,
-          factInc, factExp, factSaldo, cumFact,
+        return {
+          m,
+          planInc,
+          planExp,
+          planSaldo,
+          cumPlan,
+          factInc,
+          factExp,
+          factSaldo,
+          cumFact,
           devMonth: factSaldo - planSaldo,
-          devCum: cumFact - cumPlan,
-          netExp: monthNetTotals[m],
-          projExp: monthProjectTotals[m]
-        });
-      }
+          devCum: cumFact - cumPlan
+        };
+      });
 
-      const totalDom = monthDom.reduce((a,b)=>a+b,0);
-      const totalCashback = monthCashback.reduce((a,b)=>a+b,0);
-      const totalOther = monthOther.reduce((a,b)=>a+b,0);
-      const totalFactInc = monthIncomeFact.reduce((a,b)=>a+b,0);
-      const totalPlanInc = monthIncomePlan.reduce((a,b)=>a+b,0);
-      const totalNetRegular = monthNetTotals.reduce((a,b)=>a+b,0);
-      const totalNetPlan = monthExpPlanTotals.reduce((a,b)=>a+b,0);
-      const totalProjFact = monthProjectTotals.reduce((a,b)=>a+b,0);
-      const totalProjPlan = monthProjectsPlan.reduce((a,b)=>a+b,0);
-      const totalProjReimb = monthProjectReimb.reduce((a,b)=>a+b,0);
-      const totalFactExp = totalNetRegular + totalProjFact;
       const totalPlanExp = totalNetPlan + totalProjPlan;
-      const totalFactSaldo = totalFactInc - totalFactExp;
+      const totalFactExp = totalNetRegular + totalProjFact;
       const totalPlanSaldo = totalPlanInc - totalPlanExp;
+      const totalFactSaldo = totalFactInc - totalFactExp;
+      const openingBalance = Number(yd.openingBalance) || 0;
+      const endBalanceFact = openingBalance + totalFactSaldo;
 
       return {
-        expenses, reimbursements, net,
-        monthNetTotals, monthExpPlanTotals, monthProjectTotals, monthProjectsPlan,
-        monthDom, monthCashback, monthOther, monthIncomeFact, monthIncomePlan,
-        catNetTotals, catPlanTotals,
-        rows,
-        totalDom, totalCashback, totalOther, totalFactInc, totalPlanInc,
-        totalNetRegular, totalNetPlan, totalProjFact, totalProjPlan, totalProjReimb,
-        totalFactExp, totalPlanExp, totalFactSaldo, totalPlanSaldo,
-        endBalancePlan: (Number(yd.openingBalance) || 0) + totalPlanSaldo,
-        endBalanceFact: (Number(yd.openingBalance) || 0) + totalFactSaldo
+        expenses,
+        reimbursements,
+        txExpenses,
+        txReimbursements,
+        net,
+        catExpTotals,
+        catReimbTotals,
+        catNetTotals,
+        catPlanTotals,
+        monthExpTotals,
+        monthReimbTotals,
+        monthNetTotals,
+        monthExpPlanTotals,
+        monthProjFact,
+        monthProjPlan,
+        monthIncomePlan,
+        monthIncomeFact,
+        totalExpRegular,
+        totalReimbRegular,
+        totalNetRegular,
+        totalNetPlan,
+        totalProjFact,
+        totalProjPlan,
+        totalProjReimb,
+        totalDom,
+        totalCashback,
+        totalOther,
+        totalPlanInc,
+        totalFactInc,
+        totalPlanExp,
+        totalFactExp,
+        totalPlanSaldo,
+        totalFactSaldo,
+        endBalanceFact,
+        rows
+      };
+    }
+
+    function getSavingsTotals() {
+      const yd = getYearData(state.currentYear);
+      const openBal = getEffectiveOpeningBalance(state.currentYear);
+      const m = computeYearMetrics({ ...yd, openingBalance: openBal });
+
+      let investedTotal = 0;
+      let interestTotal = 0;
+      let monthlyInterest = 0;
+      const items = state.piggyBanks.map(pb => {
+        const inv = Number(pb.invested) || 0;
+        const intr = Number(pb.interest) || 0;
+        const total = inv + intr;
+        const rate = Number(pb.rate) || 0;
+        const mInt = total > 0 && rate > 0 ? (total * rate / 100 / 12) : 0;
+        investedTotal += inv;
+        interestTotal += intr;
+        monthlyInterest += mInt;
+        return { ...pb, total, monthlyInterest: mInt };
+      });
+      const piggyTotal = investedTotal + interestTotal;
+
+      // Точная формула из Excel-листа «ЗП» (O4 = K4 - P4):
+      // onCards (K4) = openingBalance + totalActualIncome - totalActualExpensesNetAndTrips - sum(jar.invested)
+      const onCards = openBal + m.totalFactInc - m.totalFactExp - investedTotal;
+      const alfaBalance = Number(state.cards.alfa) || 0;
+      const tbankBalance = onCards - alfaBalance;
+
+      // Всего денег = На карте в пользовании + Все копилки (вложено + % накоплено)
+      const totalMoney = onCards + piggyTotal;
+
+      return {
+        onCards,
+        cardsTotal: onCards,
+        alfaBalance,
+        tbankBalance,
+        investedTotal,
+        interestTotal,
+        piggyTotal,
+        totalMoney,
+        monthlyInterest,
+        items
       };
     }
 
@@ -894,7 +1008,93 @@
       const m = computeYearMetrics({ ...yd, openingBalance: openBal });
       const sav = getSavingsTotals();
 
+      const tbankNeg = sav.tbankBalance < 0;
+      const absSum = Math.max(0, sav.tbankBalance) + Math.max(0, sav.alfaBalance);
+      const tbankShare = absSum > 0 ? (Math.max(0, sav.tbankBalance) / absSum) * 100 : 0;
+      const alfaShare = absSum > 0 ? (Math.max(0, sav.alfaBalance) / absSum) * 100 : 0;
+
       el.innerHTML = `
+        <!-- Выделенный верхний блок: Остатки на картах -->
+        <section class="bg-card/80 border border-border rounded-2xl p-4 sm:p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="credit-card" class="w-4 h-4 text-[#10b981]"></i>
+              <h2 class="text-sm sm:text-base font-semibold text-white">Остатки на картах</h2>
+            </div>
+            <span class="text-[11px] text-[#94a3b8]">Синхронизировано с разделом «Копилки» (${state.currentYear})</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+            <!-- Т-Банк (Авторасчёт, read-only) -->
+            <div class="bg-card2 border ${tbankNeg ? 'border-rose-500/60' : 'border-sky-500/35'} rounded-2xl p-4 flex flex-col justify-between gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                  <span class="text-sm font-semibold text-white">Т-Банк</span>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/15 text-[#38bdf8] border border-sky-500/30">Авторасчёт</span>
+              </div>
+              <div class="text-2xl font-bold tabular ${tbankNeg ? 'text-[#f43f5e]' : 'text-[#38bdf8]'}">${fmtMoney(sav.tbankBalance)}</div>
+              <div class="text-[11px] text-[#94a3b8] leading-snug">
+                На картах: <span class="text-slate-200 tabular">${fmtMoney(sav.onCards)}</span> − Альфа: <span class="text-slate-200 tabular">${fmtMoney(sav.alfaBalance)}</span>
+              </div>
+              ${tbankNeg ? `<div class="text-[11px] text-[#f43f5e] font-medium flex items-center gap-1"><i data-lucide="alert-triangle" class="w-3.5 h-3.5 shrink-0"></i>Остаток Альфа-Банка превышает сумму на картах</div>` : ""}
+            </div>
+
+            <!-- Альфа-Банк (Ручной ввод) -->
+            <div class="bg-card2 border border-rose-500/35 rounded-2xl p-4 flex flex-col justify-between gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+                  <span class="text-sm font-semibold text-white">Альфа-Банк</span>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">Вручную</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <input
+                  id="dashAlfaInput"
+                  type="text"
+                  value="${sav.alfaBalance}"
+                  onkeydown="if(event.key==='Enter'){this.blur();}"
+                  onblur="updateAlfaBalance(this.value)"
+                  aria-label="Остаток Альфа-Банк"
+                  class="w-full bg-surface border border-border focus:border-rose-400 rounded-xl px-3 py-1.5 text-lg font-bold text-white tabular focus:outline-none"
+                />
+                <button onclick="updateAlfaBalance(document.getElementById('dashAlfaInput').value)" class="px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-xs font-semibold text-rose-200 shrink-0 transition" title="Сохранить">OK</button>
+              </div>
+              <div class="flex items-center gap-2 text-[11px] text-[#94a3b8]">
+                <span class="shrink-0">Сверка:</span>
+                <input
+                  type="text"
+                  value="${escapeHtml(state.cards.dateNote || '')}"
+                  onchange="updateCardsDateNote(this.value)"
+                  placeholder="26 числа"
+                  class="w-full bg-transparent border-b border-border/60 focus:border-rose-400 px-1 py-0.5 text-slate-300 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <!-- Всего на картах в пользовании -->
+            <div class="bg-card2 border border-emerald-500/30 rounded-2xl p-4 flex flex-col justify-between gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-semibold text-white">Всего на картах</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-[#10b981] border border-emerald-500/30">K4</span>
+              </div>
+              <div class="text-2xl font-bold text-[#10b981] tabular">${fmtMoney(sav.onCards)}</div>
+              <div class="space-y-1.5">
+                <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden flex">
+                  <div class="h-full bg-[#38bdf8] transition-all" style="width:${tbankShare.toFixed(1)}%"></div>
+                  <div class="h-full bg-rose-500 transition-all" style="width:${alfaShare.toFixed(1)}%"></div>
+                </div>
+                <div class="flex justify-between text-[11px] text-[#94a3b8] tabular">
+                  <span class="text-[#38bdf8]">Т-Банк ${tbankShare.toFixed(0)}%</span>
+                  <span class="text-rose-400">Альфа ${alfaShare.toFixed(0)}%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 sm:gap-4">
           <div class="bg-card border border-border rounded-2xl p-4">
             <div class="text-xs text-[#94a3b8] mb-1">Всего денег (счета и копилки)</div>
@@ -1067,136 +1267,19 @@
       showToast("Входящий остаток обновлён");
     };
 
-    // =========================================================================
-    // 2. ОПЕРАЦИИ (ЛЕНТА + МАТРИЦА ТРАТ + МАТРИЦА ВОЗМЕЩЕНИЙ)
-    // =========================================================================
-    function renderOperations(el) {
-      const yd = getYearData();
-      const m = computeYearMetrics(yd);
+    window.updateAlfaBalance = function (val) {
+      const next = safeEvalMath(val);
+      if (Math.abs((Number(state.cards.alfa) || 0) - next) < 0.001) return;
+      state.cards.alfa = next;
+      persistState();
+      renderAll();
+      showToast(`Альфа-Банк: ${fmtMoney(next)} — Т-Банк пересчитан`);
+    };
 
-      const tabs = `
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="inline-flex rounded-xl bg-card border border-border p-1 gap-1">
-            <button onclick="setOpsView('feed')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${opsSubView==='feed'?'bg-[#10b981] text-slate-950':'text-[#94a3b8] hover:text-white'}">Лента операций (${yd.transactions.length})</button>
-            <button onclick="setOpsView('expenses')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${opsSubView==='expenses'?'bg-[#10b981] text-slate-950':'text-[#94a3b8] hover:text-white'}">Матрица трат</button>
-            <button onclick="setOpsView('reimbursements')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition ${opsSubView==='reimbursements'?'bg-[#10b981] text-slate-950':'text-[#94a3b8] hover:text-white'}">Матрица возмещений</button>
-          </div>
-          <button onclick="openQuickAddModal()" class="px-4 py-2 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm transition">+ Добавить операцию</button>
-        </div>
-      `;
-
-      if (opsSubView === "feed") {
-        const list = yd.transactions.filter(tx => {
-          if (opsFilterMonth !== "all" && String(tx.month) !== opsFilterMonth) return false;
-          if (opsFilterType !== "all" && tx.type !== opsFilterType) return false;
-          if (opsSearch) {
-            const q = opsSearch.toLowerCase();
-            const cat = (yd.categories[tx.categoryIndex] || "").toLowerCase();
-            if (!cat.includes(q) && !(tx.comment || "").toLowerCase().includes(q)) return false;
-          }
-          return true;
-        }).sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
-
-        el.innerHTML = `
-          ${tabs}
-          <div class="bg-card border border-border rounded-2xl p-4 flex flex-wrap gap-3 items-center">
-            <input type="text" value="${escapeHtml(opsSearch)}" oninput="opsSearch=this.value;renderAll()" placeholder="Поиск по категории или комментарию..." class="flex-1 min-w-[200px] bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-[#10b981]" />
-            <select onchange="opsFilterMonth=this.value;renderAll()" class="bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-200">
-              <option value="all" ${opsFilterMonth==="all"?"selected":""}>Все месяцы</option>
-              ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${opsFilterMonth===String(i)?"selected":""}>${n}</option>`).join("")}
-            </select>
-            <select onchange="opsFilterType=this.value;renderAll()" class="bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-200">
-              <option value="all" ${opsFilterType==="all"?"selected":""}>Все типы</option>
-              <option value="expense" ${opsFilterType==="expense"?"selected":""}>Траты</option>
-              <option value="reimbursement" ${opsFilterType==="reimbursement"?"selected":""}>Возмещения</option>
-            </select>
-          </div>
-          <div class="bg-card border border-border rounded-2xl overflow-hidden">
-            ${list.length === 0 ? `
-              <div class="p-10 text-center text-sm text-[#94a3b8]">
-                Лента пуста. Базовые итоги за 2026 загружены в матрицы трат и возмещений — новые операции появятся здесь и автоматически суммируются в матрицу.
-              </div>
-            ` : `
-              <div class="divide-y divide-border/60">
-                ${list.map(tx => `
-                  <div class="p-3.5 sm:px-5 flex items-center justify-between gap-3 hover:bg-card2/50">
-                    <div class="min-w-0">
-                      <div class="flex items-center gap-2 flex-wrap">
-                        <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${tx.type==='expense'?'bg-rose-500/15 text-[#f43f5e]':'bg-sky-500/15 text-[#38bdf8]'}">${tx.type==='expense'?'Трата':'Возмещение'}</span>
-                        <span class="text-sm font-semibold text-white">${escapeHtml(yd.categories[tx.categoryIndex] || "")}</span>
-                        <span class="text-xs text-[#94a3b8]">• ${MONTHS_FULL[tx.month]}</span>
-                      </div>
-                      ${tx.comment ? `<div class="text-xs text-[#94a3b8] mt-0.5">${escapeHtml(tx.comment)}</div>` : ""}
-                    </div>
-                    <div class="flex items-center gap-3 shrink-0">
-                      <span class="text-sm font-bold tabular ${tx.type==='expense'?'text-[#f43f5e]':'text-[#38bdf8]'}">${tx.type==='expense'?'−':'+'}${fmtMoney(tx.amount)}</span>
-                      <button onclick="deleteTx('${tx.id}')" class="p-1.5 rounded-lg text-slate-500 hover:text-[#f43f5e] hover:bg-rose-500/10" title="Удалить"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
-                    </div>
-                  </div>
-                `).join("")}
-              </div>
-            `}
-          </div>
-        `;
-      } else {
-        const isExp = opsSubView === "expenses";
-        const matrix = isExp ? m.expenses : m.reimbursements;
-        const catTotals = yd.categories.map((_, c) => matrix.reduce((s, r) => s + r[c], 0));
-        const grand = catTotals.reduce((a,b)=>a+b,0);
-
-        el.innerHTML = `
-          ${tabs}
-          <div class="bg-card border border-border rounded-2xl overflow-hidden">
-            <div class="p-4 border-b border-border flex flex-wrap items-center justify-between gap-2">
-              <div class="text-xs text-[#94a3b8]">В ячейках поддерживаются формулы (например, <span class="text-white">150+240.5</span>). При редактировании обновляется базовое значение.</div>
-              <div class="text-sm font-bold tabular ${isExp?'text-[#f43f5e]':'text-[#38bdf8]'}">ИТОГО: ${fmtMoney(grand)}</div>
-            </div>
-            <div class="overflow-x-auto">
-              <table class="w-full text-xs text-right border-collapse tabular">
-                <thead>
-                  <tr class="bg-card2 text-[#94a3b8] border-b border-border">
-                    <th class="sticky-col-head text-left py-2.5 px-3 font-medium">Месяц</th>
-                    ${yd.categories.map(c => `<th class="py-2.5 px-2 font-medium whitespace-nowrap">${escapeHtml(c)}</th>`).join("")}
-                    <th class="py-2.5 px-3 font-semibold text-white">ИТОГО</th>
-                    ${isExp ? `<th class="py-2.5 px-3 text-left font-medium min-w-[180px]">Комментарий</th>` : ""}
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-border/60">
-                  ${MONTHS.map((mn, mi) => {
-                    const rowSum = matrix[mi].reduce((a,b)=>a+b,0);
-                    return `
-                      <tr class="hover:bg-card2/40">
-                        <td class="sticky-col text-left py-2 px-3 font-medium text-slate-200">${mn}</td>
-                        ${matrix[mi].map((v, ci) => `
-                          <td class="py-1 px-1">
-                            <input type="text" value="${v > 0 ? v : ''}" placeholder="0" onchange="updateMatrixCell('${isExp?'expense':'reimbursement'}', ${mi}, ${ci}, this.value)" class="w-20 bg-transparent focus:bg-surface border border-transparent focus:border-[#10b981] rounded-lg px-1.5 py-1 text-right text-slate-200 focus:outline-none" />
-                          </td>
-                        `).join("")}
-                        <td class="py-2 px-3 font-semibold ${isExp?'text-[#f43f5e]':'text-[#38bdf8]'}">${fmtNum(rowSum, 2)}</td>
-                        ${isExp ? `<td class="py-1 px-2 text-left"><input type="text" value="${escapeHtml(yd.expenseComments[mi]||'')}" onchange="getYearData().expenseComments[${mi}]=this.value;persistState()" placeholder="..." class="w-full bg-transparent focus:bg-surface rounded-lg px-2 py-1 text-slate-300 focus:outline-none" /></td>` : ""}
-                      </tr>
-                    `;
-                  }).join("")}
-                </tbody>
-                <tfoot class="bg-card2 font-semibold border-t-2 border-border">
-                  <tr>
-                    <td class="sticky-col-head text-left py-2.5 px-3 text-white">ИТОГО</td>
-                    ${catTotals.map(t => `<td class="py-2.5 px-2 text-slate-200">${fmtNum(t, 2)}</td>`).join("")}
-                    <td class="py-2.5 px-3 ${isExp?'text-[#f43f5e]':'text-[#38bdf8]'}">${fmtNum(grand, 2)}</td>
-                    ${isExp ? `<td></td>` : ""}
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </div>
-        `;
-      }
-    }
-    window.setOpsView = v => { opsSubView = v; renderAll(); };
-    window.deleteTx = id => {
-      const yd = getYearData();
-      yd.transactions = yd.transactions.filter(t => t.id !== id);
-      persistState(); renderAll(); showToast("Операция удалена", "info");
+    window.updateCardsDateNote = function (val) {
+      state.cards.dateNote = String(val || "").trim();
+      persistState();
+      showToast("Дата сверки обновлена", "info");
     };
     window.updateMatrixCell = (type, mi, ci, expr) => {
       const val = safeEvalMath(expr);
@@ -1204,6 +1287,209 @@
       if (type === "expense") yd.baseExpenses[mi][ci] = val;
       else yd.baseReimbursements[mi][ci] = val;
       persistState(); renderAll();
+    };
+
+    // =========================================================================
+    // 2. ОПЕРАЦИИ (ЛЕНТА + МАТРИЦЫ ТРАТ И ВОЗМЕЩЕНИЙ)
+    // =========================================================================
+    function renderOperations(el) {
+      const yd = getYearData();
+      const m = computeYearMetrics(yd);
+      const txList = (yd.transactions || [])
+        .filter(tx => {
+          if (opsFilterMonth !== "all" && String(tx.month) !== opsFilterMonth) return false;
+          if (opsFilterType !== "all" && tx.type !== opsFilterType) return false;
+          if (opsSearch) {
+            const q = opsSearch.toLowerCase();
+            const catName = (yd.categories[tx.categoryIndex] || "").toLowerCase();
+            const comm = (tx.comment || "").toLowerCase();
+            if (!catName.includes(q) && !comm.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      let bodyHtml = "";
+      if (opsSubView === "feed") {
+        bodyHtml = `
+          <div class="bg-card border border-border rounded-2xl p-4 flex flex-wrap gap-3 items-center justify-between">
+            <div class="flex flex-wrap gap-2 flex-1">
+              <input id="opsSearchInput" type="text" value="${escapeHtml(opsSearch)}" oninput="setOpsSearch(this.value)" placeholder="Поиск по категории или комментарию..." class="flex-1 min-w-[180px] bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-[#10b981]" />
+              <select onchange="setOpsFilterMonth(this.value)" class="bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white">
+                <option value="all" ${opsFilterMonth==="all"?"selected":""}>Все месяцы</option>
+                ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${opsFilterMonth===String(i)?"selected":""}>${n}</option>`).join("")}
+              </select>
+              <select onchange="setOpsFilterType(this.value)" class="bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white">
+                <option value="all" ${opsFilterType==="all"?"selected":""}>Все типы</option>
+                <option value="expense" ${opsFilterType==="expense"?"selected":""}>Траты</option>
+                <option value="reimbursement" ${opsFilterType==="reimbursement"?"selected":""}>Возмещения</option>
+              </select>
+            </div>
+            <button onclick="openQuickAddModal('expense')" class="px-4 py-2 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm transition">+ Добавить</button>
+          </div>
+
+          <div class="bg-card border border-border rounded-2xl overflow-hidden">
+            ${txList.length ? `
+              <div class="overflow-x-auto">
+                <table class="w-full text-xs text-right border-collapse tabular">
+                  <thead>
+                    <tr class="bg-card2 text-[#94a3b8] border-b border-border">
+                      <th class="text-left py-2.5 px-3 font-medium">Тип</th>
+                      <th class="text-left py-2.5 px-3 font-medium">Месяц</th>
+                      <th class="text-left py-2.5 px-3 font-medium">Категория</th>
+                      <th class="text-left py-2.5 px-3 font-medium">Комментарий</th>
+                      <th class="py-2.5 px-3 font-medium">Сумма</th>
+                      <th class="py-2.5 px-3"></th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-border/50">
+                    ${txList.map(tx => {
+                      const isExp = tx.type === "expense";
+                      return `
+                        <tr class="hover:bg-card2/40">
+                          <td class="text-left py-2.5 px-3 whitespace-nowrap">
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${isExp?'bg-rose-500/15 text-[#f43f5e] border border-rose-500/30':'bg-sky-500/15 text-[#38bdf8] border border-sky-500/30'}">${isExp?'Трата':'Возмещение'}</span>
+                          </td>
+                          <td class="text-left py-2.5 px-3 text-[#94a3b8] whitespace-nowrap">${MONTHS_FULL[tx.month] || "—"}</td>
+                          <td class="text-left py-2.5 px-3 text-white font-medium whitespace-nowrap">${escapeHtml(yd.categories[tx.categoryIndex] || "Без категории")}</td>
+                          <td class="text-left py-2.5 px-3 text-[#94a3b8] max-w-[260px] truncate" title="${escapeHtml(tx.comment)}">${escapeHtml(tx.comment || "—")}</td>
+                          <td class="py-2.5 px-3 font-semibold whitespace-nowrap ${isExp?'text-[#f43f5e]':'text-[#38bdf8]'}">${isExp?'−':'+'}${fmtMoney(tx.amount)}</td>
+                          <td class="py-2.5 px-3"><button onclick="deleteTransaction('${tx.id}')" class="text-slate-500 hover:text-[#f43f5e]" title="Удалить">✕</button></td>
+                        </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `
+              <div class="p-8 text-center space-y-2">
+                <div class="text-sm font-medium text-slate-300">Отдельных операций в ленте пока нет</div>
+                <p class="text-xs text-[#94a3b8] max-w-md mx-auto">Предзагруженные суммы из Excel находятся во вкладках «Матрица: Траты» и «Матрица: Возмещения». Все новые записи через кнопку «+ Добавить» появятся здесь и автоматически суммируются с матрицами.</p>
+              </div>
+            `}
+          </div>
+        `;
+      } else {
+        const isExp = opsSubView === "expenses";
+        const baseMat = isExp ? yd.baseExpenses : yd.baseReimbursements;
+        const txMat = isExp ? m.txExpenses : m.txReimbursements;
+        const catTotals = isExp ? m.catExpTotals : m.catReimbTotals;
+        const monthTotals = isExp ? m.monthExpTotals : m.monthReimbTotals;
+        const grandTotal = isExp ? m.totalExpRegular : m.totalReimbRegular;
+        const typeKey = isExp ? "expense" : "reimbursement";
+
+        bodyHtml = `
+          <div class="bg-card border border-border rounded-2xl overflow-hidden">
+            <div class="p-4 border-b border-border flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm sm:text-base font-semibold text-white">${isExp ? "Матрица трат" : "Матрица возмещений"} (${state.currentYear})</h2>
+              <span class="text-xs text-[#94a3b8]">Поддерживаются формулы, например <code class="text-white">450+120.5</code></span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-right border-collapse tabular">
+                <thead>
+                  <tr class="bg-card2 text-[#94a3b8] border-b border-border">
+                    <th class="sticky-col-head text-left py-2.5 px-3 font-medium min-w-[175px]">Категория</th>
+                    ${MONTHS.map(mn=>`<th class="py-2.5 px-2 font-medium">${mn}</th>`).join("")}
+                    <th class="py-2.5 px-3 font-semibold text-white">ИТОГО</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border/50">
+                  ${yd.categories.map((cat, ci) => `
+                    <tr class="hover:bg-card2/40">
+                      <td class="sticky-col text-left py-1.5 px-3 text-slate-200 whitespace-nowrap">${escapeHtml(cat)}</td>
+                      ${MONTHS.map((_, mi) => {
+                        const baseVal = Number(baseMat[mi]?.[ci]) || 0;
+                        const txVal = Number(txMat[mi]?.[ci]) || 0;
+                        return `
+                          <td class="p-1 align-top">
+                            <input type="text" value="${baseVal || ''}" placeholder="0" onchange="updateMatrixCell('${typeKey}',${mi},${ci},this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-slate-200 focus:outline-none focus:border-[#10b981]" />
+                            ${txVal > 0 ? `<div class="text-[9px] text-[#38bdf8] pr-1 leading-tight mt-0.5" title="Из ленты операций">+${fmtNum(txVal, 0)}</div>` : ""}
+                          </td>`;
+                      }).join("")}
+                      <td class="py-1.5 px-3 font-semibold ${isExp?'text-[#f43f5e]':'text-[#38bdf8]'}">${fmtNum(catTotals[ci], 2)}</td>
+                    </tr>
+                  `).join("")}
+                  ${isExp ? `
+                    <tr class="bg-card2/40">
+                      <td class="sticky-col text-left py-2 px-3 text-[#94a3b8] whitespace-nowrap">Комментарии</td>
+                      ${MONTHS.map((_, mi) => `
+                        <td class="p-1"><input type="text" value="${escapeHtml(yd.expenseComments?.[mi] || '')}" placeholder="..." onchange="updateExpenseComment(${mi},this.value)" class="w-20 bg-surface/40 border border-border/50 rounded-lg px-1.5 py-1 text-left text-[11px] text-slate-300 focus:outline-none focus:border-[#10b981]" /></td>
+                      `).join("")}
+                      <td></td>
+                    </tr>
+                  ` : ""}
+                </tbody>
+                <tfoot class="bg-card2 font-semibold border-t-2 border-border">
+                  <tr>
+                    <td class="sticky-col-head text-left py-2.5 px-3 text-white">ИТОГО</td>
+                    ${monthTotals.map(t=>`<td class="py-2.5 px-2 text-slate-200">${fmtNum(t, 0)}</td>`).join("")}
+                    <td class="py-2.5 px-3 ${isExp?'text-[#f43f5e]':'text-[#38bdf8]'}">${fmtNum(grandTotal, 2)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        `;
+      }
+
+      el.innerHTML = `
+        <div class="grid grid-cols-2 xl:grid-cols-4 gap-3">
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-[#94a3b8] mb-1">Траты (регулярные)</div>
+            <div class="text-xl font-bold text-[#f43f5e] tabular">${fmtMoney(m.totalExpRegular)}</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-[#94a3b8] mb-1">Возмещения</div>
+            <div class="text-xl font-bold text-[#38bdf8] tabular">${fmtMoney(m.totalReimbRegular)}</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-[#94a3b8] mb-1">Чистые регулярные</div>
+            <div class="text-xl font-bold text-white tabular">${fmtMoney(m.totalNetRegular)}</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-[#94a3b8] mb-1">Записей в ленте</div>
+            <div class="text-xl font-bold text-[#10b981] tabular">${(yd.transactions || []).length}</div>
+          </div>
+        </div>
+
+        <div class="inline-flex flex-wrap rounded-2xl bg-card border border-border p-1.5 gap-1">
+          <button onclick="setOpsSubView('feed')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${opsSubView==='feed'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">Лента операций</button>
+          <button onclick="setOpsSubView('expenses')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${opsSubView==='expenses'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">Матрица: Траты</button>
+          <button onclick="setOpsSubView('reimbursements')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${opsSubView==='reimbursements'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">Матрица: Возмещения</button>
+        </div>
+
+        ${bodyHtml}
+      `;
+    }
+
+    window.setOpsSubView = v => { opsSubView = v; renderAll(); };
+    window.setOpsFilterMonth = v => { opsFilterMonth = v; renderAll(); };
+    window.setOpsFilterType = v => { opsFilterType = v; renderAll(); };
+    window.setOpsSearch = v => {
+      opsSearch = v;
+      const pos = document.getElementById("opsSearchInput")?.selectionStart ?? v.length;
+      renderAll();
+      const inp = document.getElementById("opsSearchInput");
+      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+    };
+    window.deleteTransaction = id => {
+      const yd = getYearData();
+      yd.transactions = (yd.transactions || []).filter(tx => tx.id !== id);
+      persistState(); renderAll(); showToast("Операция удалена", "info");
+    };
+    window.updateExpenseComment = (mi, val) => {
+      const yd = getYearData();
+      if (!Array.isArray(yd.expenseComments)) yd.expenseComments = Array(12).fill("");
+      yd.expenseComments[mi] = String(val || "").trim();
+      persistState(); showToast("Комментарий сохранён", "info");
+    };
+    window.setNetFilterMonth = v => { netFilterMonth = v; renderAll(); };
+    window.setProjFilterMonth = v => { projFilterMonth = v; renderAll(); };
+    window.setProjSearch = v => {
+      projSearch = v;
+      const pos = document.getElementById("projSearchInput")?.selectionStart ?? v.length;
+      renderAll();
+      const inp = document.getElementById("projSearchInput");
+      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
     };
 
     // =========================================================================
@@ -1246,7 +1532,7 @@
               <span class="text-[#94a3b8]">Прошло месяцев:</span>
               <input type="number" min="1" max="12" value="${monthsPassed}" onchange="getYearData().monthsPassed=Math.min(12,Math.max(1,Number(this.value)||1));persistState();renderAll()" class="w-12 bg-surface border border-border rounded-lg px-2 py-0.5 text-right text-white font-semibold tabular" />
             </div>
-            <select onchange="netFilterMonth=this.value;renderAll()" class="bg-card border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white">
+            <select onchange="setNetFilterMonth(this.value)" class="bg-card border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white">
               <option value="all" ${isAll?'selected':''}>Весь ${state.currentYear} год</option>
               ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${netFilterMonth===String(i)?'selected':''}>${n}</option>`).join("")}
             </select>
@@ -1517,6 +1803,7 @@
     // --- Подвкладка 2: Копилки ---
     function renderSubSavings(el) {
       const s = getSavingsTotals();
+      const tbankNeg = s.tbankBalance < 0;
       el.innerHTML = `
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           <div class="bg-card border border-emerald-500/30 rounded-2xl p-4">
@@ -1531,8 +1818,8 @@
           </div>
           <div class="bg-card border border-border rounded-2xl p-4">
             <div class="text-xs text-[#94a3b8] mb-1">На картах</div>
-            <div class="text-2xl font-bold text-white tabular">${fmtMoney(s.cardsTotal)}</div>
-            <div class="text-[11px] text-[#94a3b8] mt-1">Тинькофф + Альфа</div>
+            <div class="text-2xl font-bold text-white tabular">${fmtMoney(s.onCards)}</div>
+            <div class="text-[11px] text-[#94a3b8] mt-1">Т-Банк (авто) + Альфа</div>
           </div>
           <div class="bg-card border border-border rounded-2xl p-4">
             <div class="text-xs text-[#94a3b8] mb-1">В копилках и вкладе</div>
@@ -1550,20 +1837,20 @@
                   <i data-lucide="credit-card" class="w-4 h-4 text-[#10b981]"></i>
                   <h2 class="text-sm sm:text-base font-semibold text-white">На карте в пользовании</h2>
                 </div>
-                <span class="text-base font-bold text-[#10b981] tabular">${fmtMoney(s.cardsTotal)}</span>
+                <span class="text-base font-bold text-[#10b981] tabular">${fmtMoney(s.onCards)}</span>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div>
-                  <label class="block text-[#94a3b8] mb-1">Тинькофф (₽)</label>
-                  <input type="text" value="${state.cards.tinkoff}" onchange="state.cards.tinkoff=safeEvalMath(this.value);persistState();renderAll()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white font-semibold tabular focus:outline-none focus:border-[#10b981]" />
+                  <label class="block text-[#94a3b8] mb-1">Т-Банк (авторасчёт)</label>
+                  <div class="w-full bg-card2 border ${tbankNeg?'border-rose-500/60 text-[#f43f5e]':'border-sky-500/30 text-[#38bdf8]'} rounded-xl px-3 py-2 text-sm font-semibold tabular">${fmtMoney(s.tbankBalance)}</div>
                 </div>
                 <div>
-                  <label class="block text-[#94a3b8] mb-1">Альфа (₽)</label>
-                  <input type="text" value="${state.cards.alfa}" onchange="state.cards.alfa=safeEvalMath(this.value);persistState();renderAll()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white font-semibold tabular focus:outline-none focus:border-[#10b981]" />
+                  <label class="block text-[#94a3b8] mb-1">Альфа-Банк (вручную, ₽)</label>
+                  <input type="text" value="${s.alfaBalance}" onkeydown="if(event.key==='Enter'){this.blur();}" onblur="updateAlfaBalance(this.value)" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white font-semibold tabular focus:outline-none focus:border-rose-400" />
                 </div>
                 <div>
-                  <label class="block text-[#94a3b8] mb-1">Дата фиксации</label>
-                  <input type="text" value="${escapeHtml(state.cards.dateNote || '')}" onchange="state.cards.dateNote=this.value;persistState()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-[#10b981]" />
+                  <label class="block text-[#94a3b8] mb-1">Дата сверки</label>
+                  <input type="text" value="${escapeHtml(state.cards.dateNote || '')}" onchange="updateCardsDateNote(this.value)" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-[#10b981]" />
                 </div>
               </div>
             </div>
@@ -1620,8 +1907,8 @@
       const ctx = document.getElementById("savChart");
       if (ctx) {
         const dist = [];
-        if (state.cards.tinkoff > 0) dist.push({ n: "Тинькофф", v: state.cards.tinkoff });
-        if (state.cards.alfa > 0) dist.push({ n: "Альфа", v: state.cards.alfa });
+        if (s.tbankBalance > 0) dist.push({ n: "Т-Банк", v: s.tbankBalance });
+        if (s.alfaBalance > 0) dist.push({ n: "Альфа-Банк", v: s.alfaBalance });
         s.items.filter(i => i.total > 0).forEach(i => dist.push({ n: i.name, v: i.total }));
         const sum = dist.reduce((a,b)=>a+b.v,0) || 1;
         charts.sav = new Chart(ctx, {
@@ -1839,8 +2126,8 @@
 
         <div class="bg-card border border-border rounded-2xl p-4 flex flex-wrap gap-3 items-center justify-between">
           <div class="flex flex-wrap gap-2 flex-1">
-            <input type="text" value="${escapeHtml(projSearch)}" oninput="projSearch=this.value;renderAll()" placeholder="Поиск по статье или поездке..." class="flex-1 min-w-[180px] bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white" />
-            <select onchange="projFilterMonth=this.value;renderAll()" class="bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white">
+            <input id="projSearchInput" type="text" value="${escapeHtml(projSearch)}" oninput="setProjSearch(this.value)" placeholder="Поиск по статье или поездке..." class="flex-1 min-w-[180px] bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white" />
+            <select onchange="setProjFilterMonth(this.value)" class="bg-card2 border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white">
               <option value="all" ${projFilterMonth==="all"?"selected":""}>Все месяцы</option>
               ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${projFilterMonth===String(i)?"selected":""}>${n}</option>`).join("")}
             </select>
@@ -2179,7 +2466,13 @@
         try {
           const parsed = JSON.parse(e.target.result);
           if (parsed && parsed.years && parsed.years["2026"]) {
+            if (!parsed.cards) parsed.cards = JSON.parse(JSON.stringify(DEFAULT_CARDS));
+            if (typeof parsed.cards.alfa !== "number" || !Number.isFinite(parsed.cards.alfa)) {
+              parsed.cards.alfa = DEFAULT_CARDS.alfa;
+            }
+            if (!parsed.cards.dateNote) parsed.cards.dateNote = DEFAULT_CARDS.dateNote;
             state = parsed;
+            window.state = state;
             if (!state.lastUpdated) state.lastUpdated = new Date().toISOString();
             persistState(false); renderAll(); showToast("Данные успешно импортированы");
           } else showToast("Неверный формат файла", "error");
