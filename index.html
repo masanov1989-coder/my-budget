@@ -441,12 +441,31 @@
       }
       if (!Array.isArray(parsed.piggyBanks) || parsed.piggyBanks.length === 0) {
         parsed.piggyBanks = JSON.parse(JSON.stringify(DEFAULT_PIGGY_BANKS));
+      } else {
+        parsed.piggyBanks = parsed.piggyBanks.map((pb, idx) => ({
+          ...pb,
+          id: pb && pb.id ? String(pb.id) : `pb_${Date.now()}_${idx}`,
+          name: pb && pb.name ? String(pb.name) : "Копилка",
+          invested: Number.isFinite(Number(pb?.invested)) ? Number(pb.invested) : 0,
+          interest: Number.isFinite(Number(pb?.interest)) ? Number(pb.interest) : 0,
+          capitalizedInterest: Number.isFinite(Number(pb?.capitalizedInterest)) ? Number(pb.capitalizedInterest) : 0,
+          rate: Number.isFinite(Number(pb?.rate)) ? Number(pb.rate) : 0,
+          isCustom: !!pb?.isCustom
+        }));
       }
       if (!parsed.salaryCalc || typeof parsed.salaryCalc !== "object") {
         parsed.salaryCalc = { ...def.salaryCalc };
+      } else {
+        parsed.salaryCalc.officialGross = Number.isFinite(Number(parsed.salaryCalc.officialGross)) ? Number(parsed.salaryCalc.officialGross) : def.salaryCalc.officialGross;
+        parsed.salaryCalc.ndflPct = Number.isFinite(Number(parsed.salaryCalc.ndflPct)) ? Number(parsed.salaryCalc.ndflPct) : def.salaryCalc.ndflPct;
+        parsed.salaryCalc.fullSalaryNet = Number.isFinite(Number(parsed.salaryCalc.fullSalaryNet)) ? Number(parsed.salaryCalc.fullSalaryNet) : def.salaryCalc.fullSalaryNet;
       }
       if (!parsed.planSettings || typeof parsed.planSettings !== "object") {
         parsed.planSettings = { ...def.planSettings };
+      } else {
+        parsed.planSettings.cashbackPct = Number.isFinite(Number(parsed.planSettings.cashbackPct)) ? Number(parsed.planSettings.cashbackPct) : def.planSettings.cashbackPct;
+        parsed.planSettings.cashlessPct = Number.isFinite(Number(parsed.planSettings.cashlessPct)) ? Number(parsed.planSettings.cashlessPct) : def.planSettings.cashlessPct;
+        parsed.planSettings.targetExpenseRatio = Number.isFinite(Number(parsed.planSettings.targetExpenseRatio)) ? Number(parsed.planSettings.targetExpenseRatio) : def.planSettings.targetExpenseRatio;
       }
       ["2026", "2027"].forEach(y => {
         if (!parsed.years[y]) {
@@ -455,18 +474,61 @@
         }
         const yd = parsed.years[y];
         const dy = def.years[y];
+        if (typeof yd.openingBalanceAuto !== "boolean") yd.openingBalanceAuto = !!dy.openingBalanceAuto;
+        if (!Number.isFinite(Number(yd.openingBalance))) yd.openingBalance = dy.openingBalance;
         if (!Array.isArray(yd.categories) || yd.categories.length === 0) yd.categories = [...dy.categories];
-        if (!Array.isArray(yd.incomePlan)) yd.incomePlan = [...dy.incomePlan];
-        if (!Array.isArray(yd.incomePlanExtra)) yd.incomePlanExtra = JSON.parse(JSON.stringify(dy.incomePlanExtra));
-        if (!Array.isArray(yd.incomes)) yd.incomes = JSON.parse(JSON.stringify(dy.incomes));
-        if (!Array.isArray(yd.salaryMonths)) yd.salaryMonths = JSON.parse(JSON.stringify(dy.salaryMonths));
-        if (!Array.isArray(yd.expensePlan)) yd.expensePlan = JSON.parse(JSON.stringify(dy.expensePlan));
-        if (!Array.isArray(yd.baseExpenses)) yd.baseExpenses = JSON.parse(JSON.stringify(dy.baseExpenses));
-        if (!Array.isArray(yd.expenseComments)) yd.expenseComments = [...dy.expenseComments];
-        if (!Array.isArray(yd.baseReimbursements)) yd.baseReimbursements = JSON.parse(JSON.stringify(dy.baseReimbursements));
+        const catLen = yd.categories.length;
+        const fixMatrix = (mat, fallback) => {
+          const src = Array.isArray(mat) ? mat : fallback;
+          return Array.from({ length: 12 }, (_, mi) => {
+            const row = Array.isArray(src[mi]) ? src[mi] : [];
+            return Array.from({ length: catLen }, (__, ci) => Number.isFinite(Number(row[ci])) ? Number(row[ci]) : 0);
+          });
+        };
+        if (!Array.isArray(yd.incomePlan) || yd.incomePlan.length !== 12) {
+          yd.incomePlan = Array.from({ length: 12 }, (_, i) => Number(yd.incomePlan?.[i] ?? dy.incomePlan[i]) || 0);
+        }
+        if (!Array.isArray(yd.incomePlanExtra) || yd.incomePlanExtra.length !== 12) {
+          yd.incomePlanExtra = JSON.parse(JSON.stringify(dy.incomePlanExtra));
+        }
+        if (!Array.isArray(yd.incomes) || yd.incomes.length !== 12) {
+          yd.incomes = Array.from({ length: 12 }, (_, i) => yd.incomes?.[i] || { dominant: 0, cashback: 0, other: 0, comment: "" });
+        }
+        if (!Array.isArray(yd.salaryMonths) || yd.salaryMonths.length !== 12) {
+          yd.salaryMonths = JSON.parse(JSON.stringify(dy.salaryMonths));
+        }
+        yd.expensePlan = fixMatrix(yd.expensePlan, dy.expensePlan);
+        yd.baseExpenses = fixMatrix(yd.baseExpenses, dy.baseExpenses);
+        yd.baseReimbursements = fixMatrix(yd.baseReimbursements, dy.baseReimbursements);
+        if (!Array.isArray(yd.expenseComments) || yd.expenseComments.length !== 12) {
+          yd.expenseComments = Array.from({ length: 12 }, (_, i) => String(yd.expenseComments?.[i] ?? dy.expenseComments[i] ?? ""));
+        }
         if (!Array.isArray(yd.transactions)) yd.transactions = [];
-        if (!Array.isArray(yd.projectsPlan)) yd.projectsPlan = [...dy.projectsPlan];
+        yd.transactions = yd.transactions.map((tx, idx) => ({
+          ...tx,
+          id: tx && tx.id ? String(tx.id) : `tx_${Date.now()}_${idx}`,
+          type: tx?.type === "reimbursement" ? "reimbursement" : "expense",
+          month: Math.min(11, Math.max(0, Number(tx?.month) || 0)),
+          categoryIndex: Math.min(catLen - 1, Math.max(0, Number(tx?.categoryIndex) || 0)),
+          amount: Number.isFinite(Number(tx?.amount)) ? Number(tx.amount) : 0,
+          comment: String(tx?.comment || ""),
+          createdAt: Number(tx?.createdAt) || Date.now()
+        }));
+        if (!Array.isArray(yd.projectsPlan) || yd.projectsPlan.length !== 12) {
+          yd.projectsPlan = Array.from({ length: 12 }, (_, i) => Number(yd.projectsPlan?.[i] ?? dy.projectsPlan[i]) || 0);
+        }
         if (!Array.isArray(yd.projects)) yd.projects = JSON.parse(JSON.stringify(dy.projects));
+        yd.projects = yd.projects.map((p, idx) => ({
+          ...p,
+          id: p && p.id ? String(p.id) : `p_${Date.now()}_${idx}`,
+          m: Math.min(11, Math.max(0, Number(p?.m) || 0)),
+          cat: String(p?.cat || "Поездка"),
+          curr: Number.isFinite(Number(p?.curr)) ? Number(p.curr) : 0,
+          rate: Number.isFinite(Number(p?.rate)) ? Number(p.rate) : 0,
+          rub: Number.isFinite(Number(p?.rub)) ? Number(p.rub) : 0,
+          reimb: Number.isFinite(Number(p?.reimb)) ? Number(p.reimb) : 0,
+          comment: String(p?.comment || "")
+        }));
       });
       return parsed;
     }
@@ -515,6 +577,10 @@
     let saveTimer = null;
     let isSavingCloud = false;
     let lastSentUpdatedAt = 0;
+    let isInitialCloudSync = true;
+    let pendingCloudState = null;
+    let pendingDelCatIdx = null;
+    const undoRegistry = new Map();
     const appId = typeof __app_id !== "undefined" ? __app_id : "my-budget-app";
 
     // =========================================================================
@@ -635,6 +701,44 @@
       el.textContent = msg;
       document.getElementById("toastContainer").appendChild(el);
       setTimeout(() => { el.style.opacity = "0"; el.style.transition = "opacity .25s"; setTimeout(() => el.remove(), 260); }, 2800);
+    }
+    function showUndoToast(msg, onUndo) {
+      const uid = "u_" + Date.now() + "_" + Math.floor(Math.random() * 10000);
+      undoRegistry.set(uid, onUndo);
+      const el = document.createElement("div");
+      el.id = "toast_" + uid;
+      el.className = "pointer-events-auto px-4 py-2.5 rounded-xl border border-amber-500/40 bg-slate-900/95 text-slate-100 text-xs sm:text-sm font-medium shadow-2xl backdrop-blur-md fade-in flex items-center gap-3";
+      el.innerHTML = `<span>${escapeHtml(msg)}</span><button onclick="triggerUndo('${uid}')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-300 text-xs font-semibold shrink-0 transition">Отменить</button>`;
+      document.getElementById("toastContainer").appendChild(el);
+      setTimeout(() => {
+        if (undoRegistry.has(uid)) {
+          undoRegistry.delete(uid);
+          el.style.opacity = "0";
+          el.style.transition = "opacity .25s";
+          setTimeout(() => el.remove(), 260);
+        }
+      }, 6500);
+    }
+    window.triggerUndo = function (uid) {
+      const fn = undoRegistry.get(uid);
+      if (!fn) return;
+      undoRegistry.delete(uid);
+      const el = document.getElementById("toast_" + uid);
+      if (el) el.remove();
+      try { fn(); } catch (e) { console.error("Undo error:", e); }
+    };
+    function parseIsoMs(iso) {
+      if (!iso) return 0;
+      const t = new Date(iso).getTime();
+      return Number.isFinite(t) ? t : 0;
+    }
+    function pluralDays(n) {
+      const abs = Math.abs(n) % 100;
+      const n1 = abs % 10;
+      if (abs > 10 && abs < 20) return "дней";
+      if (n1 > 1 && n1 < 5) return "дня";
+      if (n1 === 1) return "день";
+      return "дней";
     }
     function refreshIcons() {
       if (window.lucide && typeof window.lucide.createIcons === "function") {
@@ -760,6 +864,7 @@
 
         onAuthStateChanged(fbAuth, (user) => {
           currentUser = user;
+          isInitialCloudSync = true;
           if (unsubSnapshot) { unsubSnapshot(); unsubSnapshot = null; }
           if (!user) {
             updateSyncUI(false);
@@ -771,21 +876,33 @@
             if (snap.metadata.hasPendingWrites || saveTimer !== null || isSavingCloud) return;
             if (snap.exists() && snap.data().payload) {
               const data = snap.data();
-              if (data.updatedAt && data.updatedAt === lastSentUpdatedAt) return;
+              if (data.updatedAt && data.updatedAt === lastSentUpdatedAt) {
+                isInitialCloudSync = false;
+                return;
+              }
               try {
                 const rawPayload = data.payload;
                 if (rawPayload === JSON.stringify(state)) {
+                  isInitialCloudSync = false;
                   updateSyncUI(true);
                   return;
                 }
                 const parsed = JSON.parse(rawPayload);
                 if (parsed && parsed.years && parsed.years["2026"]) {
-                  if (!parsed.cards) parsed.cards = JSON.parse(JSON.stringify(DEFAULT_CARDS));
-                  if (typeof parsed.cards.alfa !== "number" || !Number.isFinite(parsed.cards.alfa)) {
-                    parsed.cards.alfa = DEFAULT_CARDS.alfa;
+                  const normalized = normalizeLoadedState(parsed);
+                  const cloudMs = parseIsoMs(normalized.lastUpdated) || Number(data.updatedAt) || 0;
+                  const localMs = parseIsoMs(state.lastUpdated);
+
+                  if (isInitialCloudSync && localMs > cloudMs + 2000) {
+                    isInitialCloudSync = false;
+                    pendingCloudState = normalized;
+                    openSyncConflictModal(state.lastUpdated, normalized.lastUpdated || new Date(cloudMs).toISOString());
+                    updateSyncUI(true);
+                    return;
                   }
-                  if (!parsed.cards.dateNote) parsed.cards.dateNote = DEFAULT_CARDS.dateNote;
-                  state = parsed;
+
+                  isInitialCloudSync = false;
+                  state = normalized;
                   window.state = state;
                   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
                   renderAll();
@@ -794,6 +911,7 @@
               updateSyncUI(true);
             } else {
               // Первый вход: база пользователя в облаке ещё пуста — загружаем текущие данные
+              isInitialCloudSync = false;
               pushStateToCloud(true);
             }
           }, (err) => {
@@ -908,10 +1026,18 @@
       let totalDom = 0;
       let totalCashback = 0;
       let totalOther = 0;
+      let totalPlanDom = 0;
+      const cbPct = Number(state.planSettings?.cashbackPct) || 0;
+      const clPct = Number(state.planSettings?.cashlessPct) || 0;
+      const monthCashbackPlan = Array.from({ length: 12 }, (_, mi) =>
+        Math.round((monthExpPlanTotals[mi] + monthProjPlan[mi]) * (clPct / 100) * (cbPct / 100) * 100) / 100
+      );
+      const totalPlanCashback = monthCashbackPlan.reduce((a, b) => a + b, 0);
       const monthIncomePlan = Array.from({ length: 12 }, (_, mi) => {
         const base = Number(yd.incomePlan?.[mi]) || 0;
         const ex = yd.incomePlanExtra?.[mi];
-        return base + (Number(ex?.bonus) || 0) + (Number(ex?.tax) || 0) + (Number(ex?.other) || 0);
+        totalPlanDom += base;
+        return base + (Number(ex?.bonus) || 0) + (Number(ex?.tax) || 0) + (Number(ex?.other) || 0) + monthCashbackPlan[mi];
       });
       const monthIncomeFact = Array.from({ length: 12 }, (_, mi) => {
         const inc = yd.incomes?.[mi] || {};
@@ -978,6 +1104,7 @@
         monthExpPlanTotals,
         monthProjFact,
         monthProjPlan,
+        monthCashbackPlan,
         monthIncomePlan,
         monthIncomeFact,
         totalExpRegular,
@@ -990,6 +1117,8 @@
         totalDom,
         totalCashback,
         totalOther,
+        totalPlanDom,
+        totalPlanCashback,
         totalPlanInc,
         totalFactInc,
         totalPlanExp,
@@ -1007,24 +1136,27 @@
       const m = computeYearMetrics({ ...yd, openingBalance: openBal });
 
       let investedTotal = 0;
+      let capitalizedTotal = 0;
       let interestTotal = 0;
       let monthlyInterest = 0;
       const items = state.piggyBanks.map(pb => {
         const inv = Number(pb.invested) || 0;
         const intr = Number(pb.interest) || 0;
+        const cap = Number(pb.capitalizedInterest) || 0;
         const total = inv + intr;
         const rate = Number(pb.rate) || 0;
-        const mInt = total > 0 && rate > 0 ? (total * rate / 100 / 12) : 0;
+        const mInt = total > 0 && rate > 0 ? Math.round((total * rate / 100 / 12) * 100) / 100 : 0;
         investedTotal += inv;
+        capitalizedTotal += cap;
         interestTotal += intr;
         monthlyInterest += mInt;
-        return { ...pb, total, monthlyInterest: mInt };
+        return { ...pb, total, monthlyInterest: mInt, capitalizedInterest: cap };
       });
       const piggyTotal = investedTotal + interestTotal;
 
-      // Точная формула из Excel-листа «ЗП» (O4 = K4 - P4):
-      // onCards (K4) = openingBalance + totalActualIncome - totalActualExpensesNetAndTrips - sum(jar.invested)
-      const onCards = openBal + m.totalFactInc - m.totalFactExp - investedTotal;
+      // Точная формула из Excel-листа «ЗП» (O4 = K4 - P4) с поправкой на капитализированные %:
+      // onCards (K4) = openingBalance + totalActualIncome - totalActualExpensesNetAndTrips - sum(jar.invested - jar.capitalizedInterest)
+      const onCards = openBal + m.totalFactInc - m.totalFactExp - (investedTotal - capitalizedTotal);
       const alfaBalance = Number(state.cards.alfa) || 0;
       const tbankBalance = onCards - alfaBalance;
 
@@ -1098,20 +1230,79 @@
 
     window.switchTab = function (id) {
       activeTab = id;
-      renderAll();
+      renderAll({ resetScroll: true });
       window.scrollTo({ top: 0, behavior: "smooth" });
     };
     window.switchYear = function (y) {
       state.currentYear = y;
       persistState(false);
-      renderAll();
+      renderAll({ resetScroll: true });
       showToast(`Выбран ${y} год`, "info");
     };
 
     // =========================================================================
-    // MAIN RENDER
+    // MAIN RENDER (WITH SCROLL & FOCUS PRESERVATION)
     // =========================================================================
-    function renderAll() {
+    function captureViewState() {
+      const main = document.getElementById("mainContent");
+      const snap = {
+        winX: window.scrollX || 0,
+        winY: window.scrollY || 0,
+        scrolls: [],
+        activeCellId: null,
+        activeId: null,
+        selStart: null,
+        selEnd: null
+      };
+      if (main) {
+        main.querySelectorAll(".overflow-x-auto").forEach((box, idx) => {
+          snap.scrolls.push({ key: box.dataset.scrollId || `idx_${idx}`, left: box.scrollLeft });
+        });
+        const ae = document.activeElement;
+        if (ae && main.contains(ae) && ["INPUT", "SELECT", "TEXTAREA"].includes(ae.tagName)) {
+          snap.activeCellId = ae.dataset?.cellId || null;
+          snap.activeId = ae.id || null;
+          if (ae.type === "text" || ae.type === "search") {
+            try {
+              snap.selStart = ae.selectionStart;
+              snap.selEnd = ae.selectionEnd;
+            } catch {}
+          }
+        }
+      }
+      return snap;
+    }
+
+    function restoreViewState(snap) {
+      if (!snap) return;
+      const main = document.getElementById("mainContent");
+      if (main) {
+        const boxes = Array.from(main.querySelectorAll(".overflow-x-auto"));
+        snap.scrolls.forEach((s, idx) => {
+          const target = s.key.startsWith("idx_")
+            ? boxes[idx]
+            : boxes.find(b => b.dataset.scrollId === s.key);
+          if (target) target.scrollLeft = s.left;
+        });
+        let focusEl = null;
+        if (snap.activeCellId) {
+          focusEl = main.querySelector(`[data-cell-id="${snap.activeCellId}"]`);
+        } else if (snap.activeId) {
+          focusEl = document.getElementById(snap.activeId);
+        }
+        if (focusEl && typeof focusEl.focus === "function") {
+          try { focusEl.focus({ preventScroll: true }); } catch { focusEl.focus(); }
+          if (snap.selStart !== null && (focusEl.type === "text" || focusEl.type === "search")) {
+            try { focusEl.setSelectionRange(snap.selStart, snap.selEnd ?? snap.selStart); } catch {}
+          }
+        }
+      }
+      window.scrollTo({ left: snap.winX, top: snap.winY, behavior: "instant" });
+    }
+
+    function renderAll(opts = {}) {
+      const keepView = !opts.resetScroll;
+      const viewSnap = keepView ? captureViewState() : null;
       destroyAllCharts();
       renderNav();
       updateLastUpdatedUI();
@@ -1123,16 +1314,44 @@
       else if (activeTab === "projects") renderProjects(el);
       else if (activeTab === "plan") renderBudgetPlan(el);
       refreshIcons();
+      if (keepView) restoreViewState(viewSnap);
     }
 
     // =========================================================================
     // 1. DASHBOARD / БАЛАНС-ПОТОК
     // =========================================================================
+    function computePaydayInfo(m, onCards) {
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const y = today.getFullYear();
+      const mo = today.getMonth();
+      const d = today.getDate();
+
+      const nextZpDate = d <= 8 ? new Date(y, mo, 8) : new Date(y, mo + 1, 8);
+      const nextAdvDate = d <= 23 ? new Date(y, mo, 23) : new Date(y, mo + 1, 23);
+      const next = nextZpDate <= nextAdvDate
+        ? { name: "ЗП (8-го)", date: nextZpDate }
+        : { name: "аванса (23-го)", date: nextAdvDate };
+      const daysLeft = Math.max(0, Math.round((next.date - today) / 86400000));
+      const divisor = Math.max(1, daysLeft);
+
+      const isCurrentYear = String(y) === state.currentYear;
+      const planMonthIdx = isCurrentYear ? mo : 0;
+      const monthPlanReg = m.monthExpPlanTotals[planMonthIdx] || 0;
+      const monthFactReg = m.monthNetTotals[planMonthIdx] || 0;
+      const remPlanBudget = monthPlanReg - monthFactReg;
+      const planPerDay = remPlanBudget / divisor;
+      const cardsPerDay = Math.max(0, onCards) / divisor;
+
+      return { nextName: next.name, daysLeft, divisor, planMonthIdx, monthPlanReg, monthFactReg, remPlanBudget, planPerDay, cardsPerDay };
+    }
+
     function renderDashboard(el) {
       const yd = getYearData();
       const openBal = getEffectiveOpeningBalance(state.currentYear);
       const m = computeYearMetrics({ ...yd, openingBalance: openBal });
       const sav = getSavingsTotals();
+      const pd = computePaydayInfo(m, sav.onCards);
 
       const tbankNeg = sav.tbankBalance < 0;
       const absSum = Math.max(0, sav.tbankBalance) + Math.max(0, sav.alfaBalance);
@@ -1179,6 +1398,7 @@
               <div class="flex items-center gap-2">
                 <input
                   id="dashAlfaInput"
+                  data-cell-id="dash-alfa"
                   type="text"
                   value="${sav.alfaBalance}"
                   onkeydown="if(event.key==='Enter'){this.blur();}"
@@ -1191,6 +1411,7 @@
               <div class="flex items-center gap-2 text-[11px] text-[#94a3b8]">
                 <span class="shrink-0">Сверка:</span>
                 <input
+                  data-cell-id="dash-alfa-date"
                   type="text"
                   value="${escapeHtml(state.cards.dateNote || '')}"
                   onchange="updateCardsDateNote(this.value)"
@@ -1218,6 +1439,28 @@
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <!-- Плашка: отсчёт до аванса / ЗП и дневной лимит -->
+        <section class="bg-card border ${pd.remPlanBudget >= 0 ? 'border-emerald-500/25' : 'border-rose-500/40'} rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl ${pd.remPlanBudget >= 0 ? 'bg-emerald-500/15 text-[#10b981]' : 'bg-rose-500/15 text-[#f43f5e]'} flex items-center justify-center shrink-0">
+              <i data-lucide="calendar-clock" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs sm:text-sm font-semibold text-white">
+                ${pd.daysLeft === 0 ? `Сегодня выплата: ${pd.nextName}!` : `До ${pd.nextName} осталось <span class="text-[#38bdf8] tabular">${pd.daysLeft} ${pluralDays(pd.daysLeft)}</span>`}
+                <span class="text-[#94a3b8] font-normal"> — ${pd.remPlanBudget >= 0 ? `свободный остаток по плану` : `перерасход плана`}:</span>
+                <span class="${pd.remPlanBudget >= 0 ? 'text-[#10b981]' : 'text-[#f43f5e]'} tabular">${pd.remPlanBudget >= 0 ? `${fmtMoney(pd.planPerDay, 0)}/день` : `${fmtMoney(pd.remPlanBudget, 0)}`}</span>
+              </div>
+              <div class="text-[11px] text-[#94a3b8] tabular">
+                ${MONTHS_FULL[pd.planMonthIdx]} ${state.currentYear}: план ${fmtMoney(pd.monthPlanReg, 0)} − факт ${fmtMoney(pd.monthFactReg, 0)} = ${fmtMoney(pd.remPlanBudget, 0)} (÷ ${pd.divisor} дн.)
+              </div>
+            </div>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-card2 border border-border text-xs text-[#94a3b8] whitespace-nowrap self-start sm:self-center tabular">
+            На картах: <span class="text-white font-semibold">${fmtMoney(pd.cardsPerDay, 0)}/день</span>
           </div>
         </section>
 
@@ -1272,13 +1515,19 @@
               <h2 class="text-sm sm:text-base font-semibold text-white">Таблица «Баланс-Поток» (${state.currentYear})</h2>
               <p class="text-xs text-[#94a3b8] mt-0.5">Сводка план/факт по доходам, общим расходам и накопленному балансу</p>
             </div>
-            <div class="flex items-center gap-2 bg-card2 border border-border rounded-xl px-3 py-1.5">
-              <span class="text-xs text-[#94a3b8]">Входящий остаток:</span>
-              <input type="text" value="${openBal.toFixed(2)}" onchange="updateOpeningBalance(this.value)" class="w-32 bg-transparent text-right text-sm font-semibold text-[#10b981] focus:outline-none tabular" />
-              <span class="text-xs text-[#94a3b8]">₽</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center gap-2 bg-card2 border border-border rounded-xl px-3 py-1.5">
+                <span class="text-xs text-[#94a3b8]">Входящий остаток:</span>
+                <input data-cell-id="dash-open-bal" type="text" value="${openBal.toFixed(2)}" onchange="updateOpeningBalance(this.value)" class="w-32 bg-transparent text-right text-sm font-semibold text-[#10b981] focus:outline-none tabular" />
+                <span class="text-xs text-[#94a3b8]">₽</span>
+              </div>
+              ${state.currentYear === "2027" ? (yd.openingBalanceAuto
+                ? `<span class="px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-semibold text-[#10b981]">Авто из 2026</span>`
+                : `<button onclick="resetOpeningBalanceAuto()" class="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-[#38bdf8] transition">Снова считать автоматически</button>`
+              ) : ""}
             </div>
           </div>
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto" data-scroll-id="dash-table">
             <table class="w-full text-xs text-right border-collapse tabular">
               <thead>
                 <tr class="bg-card2 text-[#94a3b8] border-b border-border">
@@ -1393,13 +1642,23 @@
       showToast("Входящий остаток обновлён");
     };
 
-    window.updateAlfaBalance = function (val) {
-      const next = safeEvalMath(val);
-      if (Math.abs((Number(state.cards.alfa) || 0) - next) < 0.001) return;
-      state.cards.alfa = next;
+    window.resetOpeningBalanceAuto = function () {
+      const y27 = state.years["2027"];
+      y27.openingBalanceAuto = true;
+      const m26 = computeYearMetrics(state.years["2026"]);
+      y27.openingBalance = Math.round(m26.endBalanceFact * 100) / 100;
       persistState();
       renderAll();
-      showToast(`Альфа-Банк: ${fmtMoney(next)} — Т-Банк пересчитан`);
+      showToast("Автоперенос остатка из 2026 включён");
+    };
+
+    window.updateAlfaBalance = function (val) {
+      const parsed = safeEvalMath(val);
+      if (parsed === state.cards.alfa) return;
+      state.cards.alfa = parsed;
+      persistState();
+      renderAll();
+      showToast("Остаток Альфа-Банка обновлён");
     };
 
     window.updateCardsDateNote = function (val) {
@@ -1456,7 +1715,7 @@
 
           <div class="bg-card border border-border rounded-2xl overflow-hidden">
             ${txList.length ? `
-              <div class="overflow-x-auto">
+              <div class="overflow-x-auto" data-scroll-id="ops-feed">
                 <table class="w-full text-xs text-right border-collapse tabular">
                   <thead>
                     <tr class="bg-card2 text-[#94a3b8] border-b border-border">
@@ -1465,7 +1724,7 @@
                       <th class="text-left py-2.5 px-3 font-medium">Категория</th>
                       <th class="text-left py-2.5 px-3 font-medium">Комментарий</th>
                       <th class="py-2.5 px-3 font-medium">Сумма</th>
-                      <th class="py-2.5 px-3"></th>
+                      <th class="py-2.5 px-3 w-16"></th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-border/50">
@@ -1480,7 +1739,12 @@
                           <td class="text-left py-2.5 px-3 text-white font-medium whitespace-nowrap">${escapeHtml(yd.categories[tx.categoryIndex] || "Без категории")}</td>
                           <td class="text-left py-2.5 px-3 text-[#94a3b8] max-w-[260px] truncate" title="${escapeHtml(tx.comment)}">${escapeHtml(tx.comment || "—")}</td>
                           <td class="py-2.5 px-3 font-semibold whitespace-nowrap ${isExp?'text-[#f43f5e]':'text-[#38bdf8]'}">${isExp?'−':'+'}${fmtMoney(tx.amount)}</td>
-                          <td class="py-2.5 px-3"><button onclick="deleteTransaction('${tx.id}')" class="text-slate-500 hover:text-[#f43f5e]" title="Удалить">✕</button></td>
+                          <td class="py-2.5 px-3 whitespace-nowrap">
+                            <div class="inline-flex items-center gap-2">
+                              <button onclick="openEditTransactionModal('${tx.id}')" class="text-slate-400 hover:text-[#38bdf8] p-1" title="Редактировать"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                              <button onclick="deleteTransaction('${tx.id}')" class="text-slate-500 hover:text-[#f43f5e] p-1" title="Удалить">✕</button>
+                            </div>
+                          </td>
                         </tr>`;
                     }).join("")}
                   </tbody>
@@ -1509,7 +1773,7 @@
               <h2 class="text-sm sm:text-base font-semibold text-white">${isExp ? "Матрица трат" : "Матрица возмещений"} (${state.currentYear})</h2>
               <span class="text-xs text-[#94a3b8]">Поддерживаются формулы, например <code class="text-white">450+120.5</code></span>
             </div>
-            <div class="overflow-x-auto">
+            <div class="overflow-x-auto" data-scroll-id="ops-mat-${typeKey}">
               <table class="w-full text-xs text-right border-collapse tabular">
                 <thead>
                   <tr class="bg-card2 text-[#94a3b8] border-b border-border">
@@ -1527,7 +1791,7 @@
                         const txVal = Number(txMat[mi]?.[ci]) || 0;
                         return `
                           <td class="p-1 align-top">
-                            <input type="text" value="${baseVal || ''}" placeholder="0" onchange="updateMatrixCell('${typeKey}',${mi},${ci},this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-slate-200 focus:outline-none focus:border-[#10b981]" />
+                            <input data-cell-id="mat-${typeKey}-${mi}-${ci}" type="text" value="${baseVal || ''}" placeholder="0" onchange="updateMatrixCell('${typeKey}',${mi},${ci},this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-slate-200 focus:outline-none focus:border-[#10b981]" />
                             ${txVal > 0 ? `<div class="text-[9px] text-[#38bdf8] pr-1 leading-tight mt-0.5" title="Из ленты операций">+${fmtNum(txVal, 0)}</div>` : ""}
                           </td>`;
                       }).join("")}
@@ -1538,7 +1802,7 @@
                     <tr class="bg-card2/40">
                       <td class="sticky-col text-left py-2 px-3 text-[#94a3b8] whitespace-nowrap">Комментарии</td>
                       ${MONTHS.map((_, mi) => `
-                        <td class="p-1"><input type="text" value="${escapeHtml(yd.expenseComments?.[mi] || '')}" placeholder="..." onchange="updateExpenseComment(${mi},this.value)" class="w-20 bg-surface/40 border border-border/50 rounded-lg px-1.5 py-1 text-left text-[11px] text-slate-300 focus:outline-none focus:border-[#10b981]" /></td>
+                        <td class="p-1"><input data-cell-id="mat-comm-${mi}" type="text" value="${escapeHtml(yd.expenseComments?.[mi] || '')}" placeholder="..." onchange="updateExpenseComment(${mi},this.value)" class="w-20 bg-surface/40 border border-border/50 rounded-lg px-1.5 py-1 text-left text-[11px] text-slate-300 focus:outline-none focus:border-[#10b981]" /></td>
                       `).join("")}
                       <td></td>
                     </tr>
@@ -1577,30 +1841,41 @@
           </div>
         </div>
 
-        <div class="inline-flex flex-wrap rounded-2xl bg-card border border-border p-1.5 gap-1">
-          <button onclick="setOpsSubView('feed')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${opsSubView==='feed'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">Лента операций</button>
-          <button onclick="setOpsSubView('expenses')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${opsSubView==='expenses'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">Матрица: Траты</button>
-          <button onclick="setOpsSubView('reimbursements')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${opsSubView==='reimbursements'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">Матрица: Возмещения</button>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex flex-wrap rounded-2xl bg-card border border-border p-1.5 gap-1">
+            <button onclick="setOpsSubView('feed')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${opsSubView==='feed'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">Лента операций</button>
+            <button onclick="setOpsSubView('expenses')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${opsSubView==='expenses'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">Матрица: Траты</button>
+            <button onclick="setOpsSubView('reimbursements')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${opsSubView==='reimbursements'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">Матрица: Возмещения</button>
+          </div>
+          <button onclick="openCategoriesModal()" class="px-3.5 py-2 rounded-xl bg-card2 hover:bg-slate-800 border border-border text-xs sm:text-sm font-medium text-slate-200 flex items-center gap-2 transition">
+            <i data-lucide="tags" class="w-4 h-4 text-[#38bdf8]"></i> Категории
+          </button>
         </div>
 
         ${bodyHtml}
       `;
     }
 
-    window.setOpsSubView = v => { opsSubView = v; renderAll(); };
+    window.setOpsSubView = v => { opsSubView = v; renderAll({ resetScroll: true }); };
     window.setOpsFilterMonth = v => { opsFilterMonth = v; renderAll(); };
     window.setOpsFilterType = v => { opsFilterType = v; renderAll(); };
     window.setOpsSearch = v => {
       opsSearch = v;
-      const pos = document.getElementById("opsSearchInput")?.selectionStart ?? v.length;
       renderAll();
-      const inp = document.getElementById("opsSearchInput");
-      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
     };
     window.deleteTransaction = id => {
-      const yd = getYearData();
-      yd.transactions = (yd.transactions || []).filter(tx => tx.id !== id);
-      persistState(); renderAll(); showToast("Операция удалена", "info");
+      const yearKey = state.currentYear;
+      const yd = state.years[yearKey];
+      const idx = (yd.transactions || []).findIndex(tx => tx.id === id);
+      if (idx < 0) return;
+      const removed = yd.transactions[idx];
+      yd.transactions.splice(idx, 1);
+      persistState(); renderAll();
+      showUndoToast(`Операция ${fmtMoney(removed.amount)} удалена`, () => {
+        const target = state.years[yearKey].transactions;
+        target.splice(Math.min(idx, target.length), 0, removed);
+        persistState(); renderAll(); showToast("Операция восстановлена");
+      });
     };
     window.updateExpenseComment = (mi, val) => {
       const yd = getYearData();
@@ -1612,10 +1887,7 @@
     window.setProjFilterMonth = v => { projFilterMonth = v; renderAll(); };
     window.setProjSearch = v => {
       projSearch = v;
-      const pos = document.getElementById("projSearchInput")?.selectionStart ?? v.length;
       renderAll();
-      const inp = document.getElementById("projSearchInput");
-      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
     };
 
     // =========================================================================
@@ -1628,9 +1900,13 @@
       const mi = isAll ? -1 : Number(netFilterMonth);
       const monthsPassed = Math.max(1, Number(yd.monthsPassed) || 12);
 
+      const periodFact = isAll ? m.totalNetRegular : m.monthNetTotals[mi];
+      const periodPlan = isAll ? m.totalNetPlan : m.monthExpPlanTotals[mi];
+      const periodDev = periodFact - periodPlan;
+
       const cards = yd.categories.map((cat, ci) => {
         const fact = isAll ? m.catNetTotals[ci] : m.net[mi][ci];
-        const plan = isAll ? m.catPlanTotals[ci] : (Number(yd.expensePlan[mi][ci]) || 0);
+        const plan = isAll ? m.catPlanTotals[ci] : (Number(yd.expensePlan[mi]?.[ci]) || 0);
         const pct = plan > 0 ? (fact / plan * 100) : 0;
         const barCls = plan <= 0 ? "bg-slate-600" : pct > 100 ? "bg-[#f43f5e]" : pct > 90 ? "bg-[#f59e0b]" : "bg-[#10b981]";
         const txtCls = plan <= 0 ? "text-[#94a3b8]" : pct > 100 ? "text-[#f43f5e]" : pct > 90 ? "text-[#f59e0b]" : "text-[#10b981]";
@@ -1651,63 +1927,88 @@
       }).join("");
 
       el.innerHTML = `
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="text-xs sm:text-sm text-[#94a3b8]">Формула: <span class="text-white font-medium">Чистые затраты = Траты − Возмещения</span></div>
-          <div class="flex flex-wrap items-center gap-2">
-            <div class="flex items-center gap-2 bg-card border border-border rounded-xl px-3 py-1.5 text-xs">
-              <span class="text-[#94a3b8]">Прошло месяцев:</span>
-              <input type="number" min="1" max="12" value="${monthsPassed}" onchange="getYearData().monthsPassed=Math.min(12,Math.max(1,Number(this.value)||1));persistState();renderAll()" class="w-12 bg-surface border border-border rounded-lg px-2 py-0.5 text-right text-white font-semibold tabular" />
-            </div>
-            <select onchange="setNetFilterMonth(this.value)" class="bg-card border border-border rounded-xl px-3 py-2 text-xs sm:text-sm text-white">
-              <option value="all" ${isAll?'selected':''}>Весь ${state.currentYear} год</option>
-              ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${netFilterMonth===String(i)?'selected':''}>${n}</option>`).join("")}
-            </select>
+        <div class="grid grid-cols-2 xl:grid-cols-4 gap-3">
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-[#94a3b8] mb-1">Чистые затраты (${isAll ? state.currentYear : MONTHS_FULL[mi]})</div>
+            <div class="text-xl font-bold text-[#f43f5e] tabular">${fmtMoney(periodFact)}</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-[#94a3b8] mb-1">План регулярных</div>
+            <div class="text-xl font-bold text-white tabular">${fmtMoney(periodPlan, 0)}</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-[#94a3b8] mb-1">Отклонение от плана</div>
+            <div class="text-xl font-bold ${periodDev<=0?'text-[#10b981]':'text-[#f43f5e]'} tabular">${periodDev>0?'+':''}${fmtMoney(periodDev, 0)}</div>
+          </div>
+          <div class="bg-card border border-border rounded-2xl p-4">
+            <div class="text-xs text-[#94a3b8] mb-1">Среднее в месяц (${monthsPassed} мес.)</div>
+            <div class="text-xl font-bold text-[#38bdf8] tabular">${fmtMoney(m.totalNetRegular / monthsPassed, 0)}</div>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">${cards}</div>
+        <div class="bg-card border border-border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-[#94a3b8]">Период карточек:</span>
+            <select onchange="setNetFilterMonth(this.value)" class="bg-card2 border border-border rounded-xl px-3 py-1.5 text-white">
+              <option value="all" ${isAll?"selected":""}>Весь ${state.currentYear} год</option>
+              ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${netFilterMonth===String(i)?"selected":""}>${n}</option>`).join("")}
+            </select>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-[#94a3b8]">Прошло месяцев (для среднего):</span>
+            <input data-cell-id="net-months-passed" type="number" min="1" max="12" value="${monthsPassed}" onchange="getYearData().monthsPassed=Math.min(12,Math.max(1,Number(this.value)||1));persistState();renderAll()" class="w-16 bg-card2 border border-border rounded-xl px-2.5 py-1.5 text-right text-white tabular" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          ${cards}
+        </div>
 
         <div class="bg-card border border-border rounded-2xl overflow-hidden">
-          <div class="p-4 border-b border-border flex items-center justify-between">
+          <div class="p-4 border-b border-border flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-sm sm:text-base font-semibold text-white">Сводная таблица чистых затрат (${state.currentYear})</h2>
-            <span class="text-sm font-bold text-[#f43f5e] tabular">Всего: ${fmtMoney(m.totalNetRegular)}</span>
+            <span class="text-xs text-[#94a3b8]">Траты минус возмещения</span>
           </div>
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto" data-scroll-id="net-table">
             <table class="w-full text-xs text-right border-collapse tabular">
               <thead>
                 <tr class="bg-card2 text-[#94a3b8] border-b border-border">
                   <th class="sticky-col-head text-left py-2.5 px-3 font-medium min-w-[175px]">Категория</th>
                   ${MONTHS.map(mn=>`<th class="py-2.5 px-2 font-medium">${mn}</th>`).join("")}
-                  <th class="py-2.5 px-3 font-semibold text-white">ВСЕГО</th>
-                  <th class="py-2.5 px-3 font-medium">Откл. от бюджета</th>
-                  <th class="py-2.5 px-3 font-medium">% от год.</th>
-                  <th class="py-2.5 px-3 font-medium">Среднее/мес</th>
+                  <th class="py-2.5 px-3 font-semibold text-white">Факт</th>
+                  <th class="py-2.5 px-3 font-medium">План</th>
+                  <th class="py-2.5 px-3 font-medium">Откл.</th>
+                  <th class="py-2.5 px-3 font-medium">%</th>
+                  <th class="py-2.5 px-3 font-medium text-[#38bdf8]">Средн./мес</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-border/60">
+              <tbody class="divide-y divide-border/50">
                 ${yd.categories.map((cat, ci) => {
-                  const tot = m.catNetTotals[ci];
-                  const pl = m.catPlanTotals[ci];
-                  const dev = tot - pl;
+                  const fact = m.catNetTotals[ci];
+                  const plan = m.catPlanTotals[ci];
+                  const d = fact - plan;
+                  const pct = plan > 0 ? (fact / plan * 100) : 0;
                   return `
                     <tr class="hover:bg-card2/40">
                       <td class="sticky-col text-left py-2 px-3 text-slate-200 whitespace-nowrap">${escapeHtml(cat)}</td>
-                      ${MONTHS.map((_, mi2)=>`<td class="py-2 px-2 ${m.net[mi2][ci]!==0?'text-slate-300':'text-slate-600'}">${m.net[mi2][ci]!==0?fmtNum(m.net[mi2][ci],0):'—'}</td>`).join("")}
-                      <td class="py-2 px-3 font-semibold text-white">${fmtNum(tot, 2)}</td>
-                      <td class="py-2 px-3 ${dev<=0?'text-[#10b981]':'text-[#f43f5e]'}">${dev>0?'+':''}${fmtNum(dev, 0)}</td>
-                      <td class="py-2 px-3 text-[#94a3b8]">${pl>0?safePct(tot,pl).toFixed(1)+'%':'—'}</td>
-                      <td class="py-2 px-3 text-slate-300">${fmtNum(tot/monthsPassed, 0)}</td>
+                      ${MONTHS.map((_, i) => `<td class="py-2 px-2 ${m.net[i][ci]>0?'text-slate-200':'text-slate-600'}">${m.net[i][ci]!==0?fmtNum(m.net[i][ci],0):'—'}</td>`).join("")}
+                      <td class="py-2 px-3 font-semibold text-white">${fmtNum(fact, 0)}</td>
+                      <td class="py-2 px-3 text-[#94a3b8]">${fmtNum(plan, 0)}</td>
+                      <td class="py-2 px-3 ${d<=0?'text-[#10b981]':'text-[#f43f5e]'}">${d>0?'+':''}${fmtNum(d, 0)}</td>
+                      <td class="py-2 px-3 ${plan>0&&pct>100?'text-[#f43f5e]':'text-[#94a3b8]'}">${plan>0?pct.toFixed(0)+'%':'—'}</td>
+                      <td class="py-2 px-3 text-[#38bdf8]">${fmtNum(fact / monthsPassed, 0)}</td>
                     </tr>`;
                 }).join("")}
               </tbody>
               <tfoot class="bg-card2 font-semibold border-t-2 border-border">
                 <tr>
                   <td class="sticky-col-head text-left py-2.5 px-3 text-white">ИТОГО</td>
-                  ${m.monthNetTotals.map(t=>`<td class="py-2.5 px-2 text-slate-200">${fmtNum(t,0)}</td>`).join("")}
-                  <td class="py-2.5 px-3 text-white">${fmtNum(m.totalNetRegular, 2)}</td>
-                  <td class="py-2.5 px-3 ${(m.totalNetRegular-m.totalNetPlan)<=0?'text-[#10b981]':'text-[#f43f5e]'}">${(m.totalNetRegular-m.totalNetPlan)>0?'+':''}${fmtNum(m.totalNetRegular-m.totalNetPlan,0)}</td>
-                  <td class="py-2.5 px-3 text-[#94a3b8]">${safePct(m.totalNetRegular,m.totalNetPlan).toFixed(1)}%</td>
-                  <td class="py-2.5 px-3 text-slate-200">${fmtNum(m.totalNetRegular/monthsPassed,0)}</td>
+                  ${m.monthNetTotals.map(t=>`<td class="py-2.5 px-2 text-slate-200">${fmtNum(t, 0)}</td>`).join("")}
+                  <td class="py-2.5 px-3 text-[#f43f5e]">${fmtNum(m.totalNetRegular, 0)}</td>
+                  <td class="py-2.5 px-3 text-slate-300">${fmtNum(m.totalNetPlan, 0)}</td>
+                  <td class="py-2.5 px-3 ${(m.totalNetRegular-m.totalNetPlan)<=0?'text-[#10b981]':'text-[#f43f5e]'}">${(m.totalNetRegular-m.totalNetPlan)>0?'+':''}${fmtNum(m.totalNetRegular-m.totalNetPlan, 0)}</td>
+                  <td class="py-2.5 px-3 text-slate-300">${safePct(m.totalNetRegular, m.totalNetPlan).toFixed(0)}%</td>
+                  <td class="py-2.5 px-3 text-[#38bdf8]">${fmtNum(m.totalNetRegular / monthsPassed, 0)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -1717,33 +2018,32 @@
     }
 
     // =========================================================================
-    // 4. ДОХОДЫ, ЗП И КОПИЛКИ (3 ПОЛНОЦЕННЫЕ ПОДВКЛАДКИ)
+    // 4. ДОХОДЫ, ЗП И КОПИЛКИ (3 НЕЗАВИСИМЫЕ ПОДВКЛАДКИ)
     // =========================================================================
     function renderIncomeSection(el) {
-      const switcher = `
+      el.innerHTML = `
         <div class="inline-flex flex-wrap rounded-2xl bg-card border border-border p-1.5 gap-1">
-          <button onclick="setIncomeSubTab('incomes')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition ${incomeSubTab==='incomes' ? 'bg-[#10b981] text-slate-950 shadow-lg shadow-emerald-500/20' : 'text-[#94a3b8] hover:text-white hover:bg-card2'}">
+          <button onclick="setIncomeSubTab('incomes')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition ${incomeSubTab==='incomes'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">
             <i data-lucide="trending-up" class="w-4 h-4"></i> Поступления
           </button>
-          <button onclick="setIncomeSubTab('savings')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition ${incomeSubTab==='savings' ? 'bg-[#10b981] text-slate-950 shadow-lg shadow-emerald-500/20' : 'text-[#94a3b8] hover:text-white hover:bg-card2'}">
+          <button onclick="setIncomeSubTab('savings')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition ${incomeSubTab==='savings'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">
             <i data-lucide="piggy-bank" class="w-4 h-4"></i> Копилки
           </button>
-          <button onclick="setIncomeSubTab('salary')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition ${incomeSubTab==='salary' ? 'bg-[#10b981] text-slate-950 shadow-lg shadow-emerald-500/20' : 'text-[#94a3b8] hover:text-white hover:bg-card2'}">
+          <button onclick="setIncomeSubTab('salary')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 transition ${incomeSubTab==='salary'?'bg-[#10b981] text-slate-950 shadow':'text-[#94a3b8] hover:text-white hover:bg-card2'}">
             <i data-lucide="calculator" class="w-4 h-4"></i> Калькулятор ЗП
           </button>
         </div>
-        <div id="incomeSubContent" class="space-y-5 fade-in"></div>
+        <div id="incomeSubContent" class="space-y-5"></div>
       `;
-      el.innerHTML = switcher;
       const sub = document.getElementById("incomeSubContent");
       if (incomeSubTab === "incomes") renderSubIncomes(sub);
       else if (incomeSubTab === "savings") renderSubSavings(sub);
       else renderSubSalary(sub);
     }
 
-    window.setIncomeSubTab = function (t) {
-      incomeSubTab = t;
-      renderAll();
+    window.setIncomeSubTab = tab => {
+      incomeSubTab = tab;
+      renderAll({ resetScroll: true });
     };
 
     // --- Подвкладка 1: Поступления ---
@@ -1796,7 +2096,7 @@
             <h2 class="text-sm sm:text-base font-semibold text-white">Таблица поступлений (${state.currentYear})</h2>
             <span class="text-xs text-[#94a3b8]">Поддерживаются формулы, например <code class="text-white">125000+125000</code></span>
           </div>
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto" data-scroll-id="inc-table">
             <table class="w-full text-xs text-right border-collapse tabular">
               <thead>
                 <tr class="bg-card2 text-[#94a3b8] border-b border-border">
@@ -1823,10 +2123,10 @@
                   return `
                     <tr class="hover:bg-card2/40">
                       <td class="sticky-col text-left py-2 px-3 font-medium text-slate-200">${mn}</td>
-                      <td class="py-1 px-1"><input type="text" value="${inc.dominant || ''}" placeholder="0" onchange="updateInc(${i},'dominant',this.value)" class="w-24 bg-surface/60 border border-border/60 rounded-lg px-2 py-1 text-right text-white focus:outline-none focus:border-[#10b981]" /></td>
-                      <td class="py-1 px-1"><input type="text" value="${inc.cashback || ''}" placeholder="0" onchange="updateInc(${i},'cashback',this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-2 py-1 text-right text-[#38bdf8] focus:outline-none focus:border-[#10b981]" /></td>
-                      <td class="py-1 px-1"><input type="text" value="${inc.other || ''}" placeholder="0" onchange="updateInc(${i},'other',this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-2 py-1 text-right text-indigo-300 focus:outline-none focus:border-[#10b981]" /></td>
-                      <td class="py-1 px-1 text-left"><input type="text" value="${escapeHtml(inc.comment||'')}" onchange="updateInc(${i},'comment',this.value)" placeholder="..." class="w-full bg-surface/40 border border-border/50 rounded-lg px-2 py-1 text-slate-300 focus:outline-none focus:border-[#10b981]" /></td>
+                      <td class="py-1 px-1"><input data-cell-id="inc-${i}-dom" type="text" value="${inc.dominant || ''}" placeholder="0" onchange="updateInc(${i},'dominant',this.value)" class="w-24 bg-surface/60 border border-border/60 rounded-lg px-2 py-1 text-right text-white focus:outline-none focus:border-[#10b981]" /></td>
+                      <td class="py-1 px-1"><input data-cell-id="inc-${i}-cb" type="text" value="${inc.cashback || ''}" placeholder="0" onchange="updateInc(${i},'cashback',this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-2 py-1 text-right text-[#38bdf8] focus:outline-none focus:border-[#10b981]" /></td>
+                      <td class="py-1 px-1"><input data-cell-id="inc-${i}-oth" type="text" value="${inc.other || ''}" placeholder="0" onchange="updateInc(${i},'other',this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-2 py-1 text-right text-indigo-300 focus:outline-none focus:border-[#10b981]" /></td>
+                      <td class="py-1 px-1 text-left"><input data-cell-id="inc-${i}-comm" type="text" value="${escapeHtml(inc.comment||'')}" onchange="updateInc(${i},'comment',this.value)" placeholder="..." class="w-full bg-surface/40 border border-border/50 rounded-lg px-2 py-1 text-slate-300 focus:outline-none focus:border-[#10b981]" /></td>
                       <td class="py-2 px-3 font-semibold text-[#10b981]">${fmtNum(tot, 2)}</td>
                       <td class="py-2 px-3 text-[#94a3b8]">${fmtNum(pl, 0)}</td>
                       <td class="py-2 px-3 ${d>=0?'text-[#10b981]':'text-[#f43f5e]'}">${d>=0?'+':''}${fmtNum(d, 2)}</td>
@@ -2002,20 +2302,25 @@
                   <div class="grid grid-cols-3 gap-2 text-[11px]">
                     <div>
                       <label class="block text-[#94a3b8] mb-1">Вложил</label>
-                      <input type="text" value="${pb.invested}" onchange="updatePiggy('${pb.id}','invested',this.value)" class="w-full bg-surface border border-border rounded-lg px-2 py-1.5 text-white tabular focus:outline-none focus:border-[#10b981]" />
+                      <input data-cell-id="pb-${pb.id}-inv" type="text" value="${pb.invested}" onchange="updatePiggy('${pb.id}','invested',this.value)" class="w-full bg-surface border border-border rounded-lg px-2 py-1.5 text-white tabular focus:outline-none focus:border-[#10b981]" />
                     </div>
                     <div>
                       <label class="block text-[#94a3b8] mb-1">% накоп.</label>
-                      <input type="text" value="${pb.interest}" onchange="updatePiggy('${pb.id}','interest',this.value)" class="w-full bg-surface border border-border rounded-lg px-2 py-1.5 text-[#38bdf8] tabular focus:outline-none focus:border-[#10b981]" />
+                      <input data-cell-id="pb-${pb.id}-int" type="text" value="${pb.interest}" onchange="updatePiggy('${pb.id}','interest',this.value)" class="w-full bg-surface border border-border rounded-lg px-2 py-1.5 text-[#38bdf8] tabular focus:outline-none focus:border-[#10b981]" />
                     </div>
                     <div>
                       <label class="block text-[#94a3b8] mb-1">Ставка %</label>
-                      <input type="number" step="0.1" value="${pb.rate}" onchange="updatePiggy('${pb.id}','rate',this.value)" class="w-full bg-surface border border-border rounded-lg px-2 py-1.5 text-white tabular focus:outline-none focus:border-[#10b981]" />
+                      <input data-cell-id="pb-${pb.id}-rate" type="number" step="0.1" value="${pb.rate}" onchange="updatePiggy('${pb.id}','rate',this.value)" class="w-full bg-surface border border-border rounded-lg px-2 py-1.5 text-white tabular focus:outline-none focus:border-[#10b981]" />
                     </div>
                   </div>
+                  ${Math.abs(Number(pb.capitalizedInterest) || 0) > 0.005 ? `<div class="text-[10px] text-[#94a3b8] tabular">Зафиксировано капитализацией: ${fmtMoney(pb.capitalizedInterest)}</div>` : ""}
                   <div class="grid grid-cols-2 gap-2 pt-1">
                     <button onclick="openPiggyMoveModal('${pb.id}', 1)" class="py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-[#10b981] text-xs font-semibold transition">+ Пополнить</button>
                     <button onclick="openPiggyMoveModal('${pb.id}', -1)" class="py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-[#f43f5e] text-xs font-semibold transition">− Снять</button>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button onclick="accruePiggyInterest('${pb.id}')" class="py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/25 text-[#38bdf8] text-[11px] font-semibold transition" title="Добавить ожидаемый % за месяц">+ Начислить %</button>
+                    <button onclick="capitalizePiggyInterest('${pb.id}')" class="py-1.5 rounded-xl bg-card2 hover:bg-slate-800 border border-border text-slate-300 text-[11px] font-semibold transition" title="Перенести накопленный % в тело вклада без изменения баланса карт">${Math.abs(pb.total) < 0.01 && Math.abs(Number(pb.interest) || 0) > 0.005 ? 'Схлопнуть в 0' : 'Капитализировать'}</button>
                   </div>
                 </div>
               `).join("")}
@@ -2060,9 +2365,65 @@
       pb[field] = safeEvalMath(val);
       persistState(); renderAll();
     };
+    window.accruePiggyInterest = id => {
+      const pb = state.piggyBanks.find(p => p.id === id);
+      if (!pb) return;
+      const total = (Number(pb.invested) || 0) + (Number(pb.interest) || 0);
+      const rate = Number(pb.rate) || 0;
+      const mInt = total > 0 && rate > 0 ? Math.round((total * rate / 100 / 12) * 100) / 100 : 0;
+      if (mInt <= 0) {
+        showToast("Нет базы или ставки для начисления %", "info");
+        return;
+      }
+      const prevInt = Number(pb.interest) || 0;
+      pb.interest = Math.round((prevInt + mInt) * 100) / 100;
+      persistState(); renderAll();
+      showUndoToast(`${pb.name}: +${fmtMoney(mInt)} % за мес.`, () => {
+        const t = state.piggyBanks.find(p => p.id === id);
+        if (t) { t.interest = prevInt; persistState(); renderAll(); showToast("Начисление отменено"); }
+      });
+    };
+    window.capitalizePiggyInterest = id => {
+      const pb = state.piggyBanks.find(p => p.id === id);
+      if (!pb) return;
+      const intr = Number(pb.interest) || 0;
+      if (Math.abs(intr) < 0.005) {
+        showToast("Нечего капитализировать — % накоп. равен 0", "info");
+        return;
+      }
+      const prev = {
+        invested: Number(pb.invested) || 0,
+        interest: intr,
+        capitalizedInterest: Number(pb.capitalizedInterest) || 0
+      };
+      const isCollapse = Math.abs(prev.invested + intr) < 0.01;
+      pb.invested = isCollapse ? 0 : Math.round((prev.invested + intr) * 100) / 100;
+      pb.interest = 0;
+      pb.capitalizedInterest = Math.round((prev.capitalizedInterest + intr) * 100) / 100;
+      persistState(); renderAll();
+      showUndoToast(
+        isCollapse ? `${pb.name}: схлопнуто в 0 (баланс карт не изменён)` : `${pb.name}: капитализировано ${fmtMoney(intr)}`,
+        () => {
+          const t = state.piggyBanks.find(p => p.id === id);
+          if (t) {
+            t.invested = prev.invested;
+            t.interest = prev.interest;
+            t.capitalizedInterest = prev.capitalizedInterest;
+            persistState(); renderAll(); showToast("Капитализация отменена");
+          }
+        }
+      );
+    };
     window.deletePiggy = id => {
-      state.piggyBanks = state.piggyBanks.filter(p => p.id !== id);
-      persistState(); renderAll(); showToast("Копилка удалена", "info");
+      const idx = state.piggyBanks.findIndex(p => p.id === id);
+      if (idx < 0) return;
+      const removed = state.piggyBanks[idx];
+      state.piggyBanks.splice(idx, 1);
+      persistState(); renderAll();
+      showUndoToast(`Копилка «${removed.name}» удалена`, () => {
+        state.piggyBanks.splice(Math.min(idx, state.piggyBanks.length), 0, removed);
+        persistState(); renderAll(); showToast("Копилка восстановлена");
+      });
     };
     window.openPiggyMoveModal = (id, sign) => {
       const pb = state.piggyBanks.find(p => p.id === id);
@@ -2129,14 +2490,14 @@
           <tr class="hover:bg-card2/40">
             <td class="sticky-col text-left py-2 px-3 font-medium text-slate-200">${mn}</td>
             <td class="py-2 px-2 text-[#94a3b8]">${s.cal}</td>
-            <td class="py-1 px-1"><input type="number" value="${s.work}" onchange="updateSal(${i},'work',this.value)" class="w-14 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-white" /></td>
-            <td class="py-1 px-1"><input type="number" value="${s.half}" onchange="updateSal(${i},'half',this.value)" class="w-14 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-white" /></td>
+            <td class="py-1 px-1"><input data-cell-id="sal-${i}-work" type="number" value="${s.work}" onchange="updateSal(${i},'work',this.value)" class="w-14 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-white" /></td>
+            <td class="py-1 px-1"><input data-cell-id="sal-${i}-half" type="number" value="${s.half}" onchange="updateSal(${i},'half',this.value)" class="w-14 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-white" /></td>
             <td class="py-2 px-3 text-[#38bdf8] font-medium">${fmtMoney(adv)}</td>
             <td class="py-2 px-3 text-[#10b981] font-medium">${fmtMoney(zp)}</td>
-            <td class="py-1 px-1"><input type="text" value="${s.factZp || ''}" placeholder="0" onchange="updateSal(${i},'factZp',this.value)" class="w-24 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-indigo-300 font-semibold" /></td>
-            <td class="py-1 px-1"><input type="text" value="${s.bonus || ''}" placeholder="0" onchange="updateSal(${i},'bonus',this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-slate-200" /></td>
-            <td class="py-1 px-1"><input type="text" value="${s.other || ''}" placeholder="0" onchange="updateSal(${i},'other',this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-slate-200" /></td>
-            <td class="py-1 px-1 text-left"><input type="text" value="${escapeHtml(s.comment||'')}" onchange="updateSal(${i},'comment',this.value)" placeholder="..." class="w-full min-w-[120px] bg-surface/40 border border-border/50 rounded-lg px-2 py-1 text-slate-300" /></td>
+            <td class="py-1 px-1"><input data-cell-id="sal-${i}-factZp" type="text" value="${s.factZp || ''}" placeholder="0" onchange="updateSal(${i},'factZp',this.value)" class="w-24 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-indigo-300 font-semibold" /></td>
+            <td class="py-1 px-1"><input data-cell-id="sal-${i}-bonus" type="text" value="${s.bonus || ''}" placeholder="0" onchange="updateSal(${i},'bonus',this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-slate-200" /></td>
+            <td class="py-1 px-1"><input data-cell-id="sal-${i}-other" type="text" value="${s.other || ''}" placeholder="0" onchange="updateSal(${i},'other',this.value)" class="w-20 bg-surface/60 border border-border/60 rounded-lg px-1.5 py-1 text-right text-slate-200" /></td>
+            <td class="py-1 px-1 text-left"><input data-cell-id="sal-${i}-comm" type="text" value="${escapeHtml(s.comment||'')}" onchange="updateSal(${i},'comment',this.value)" placeholder="..." class="w-full min-w-[120px] bg-surface/40 border border-border/50 rounded-lg px-2 py-1 text-slate-300" /></td>
           </tr>`;
       }).join("");
 
@@ -2146,11 +2507,11 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <div>
               <label class="block text-[#94a3b8] mb-1">Официальная часть (до НДФЛ), ₽</label>
-              <input type="text" value="${sc.officialGross}" onchange="state.salaryCalc.officialGross=safeEvalMath(this.value);persistState();renderAll()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white font-semibold tabular focus:outline-none focus:border-[#10b981]" />
+              <input data-cell-id="sal-gross" type="text" value="${sc.officialGross}" onchange="state.salaryCalc.officialGross=safeEvalMath(this.value);persistState();renderAll()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white font-semibold tabular focus:outline-none focus:border-[#10b981]" />
             </div>
             <div>
               <label class="block text-[#94a3b8] mb-1">НДФЛ (%)</label>
-              <input type="number" step="0.5" value="${sc.ndflPct}" onchange="state.salaryCalc.ndflPct=Number(this.value)||0;persistState();renderAll()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white font-semibold tabular focus:outline-none focus:border-[#10b981]" />
+              <input data-cell-id="sal-ndfl" type="number" step="0.5" value="${sc.ndflPct}" onchange="state.salaryCalc.ndflPct=Number(this.value)||0;persistState();renderAll()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white font-semibold tabular focus:outline-none focus:border-[#10b981]" />
             </div>
             <div class="bg-card2 border border-border rounded-xl px-3 py-2 flex flex-col justify-center">
               <span class="text-[#94a3b8]">Официальная часть на руки</span>
@@ -2158,13 +2519,13 @@
             </div>
             <div>
               <label class="block text-[#94a3b8] mb-1">Полная ЗП в месяц (на руки), ₽</label>
-              <input type="text" value="${sc.fullSalaryNet}" onchange="state.salaryCalc.fullSalaryNet=safeEvalMath(this.value);persistState();renderAll()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-[#10b981] font-semibold tabular focus:outline-none focus:border-[#10b981]" />
+              <input data-cell-id="sal-full" type="text" value="${sc.fullSalaryNet}" onchange="state.salaryCalc.fullSalaryNet=safeEvalMath(this.value);persistState();renderAll()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-[#10b981] font-semibold tabular focus:outline-none focus:border-[#10b981]" />
             </div>
           </div>
         </div>
 
         <div class="bg-card border border-border rounded-2xl overflow-hidden">
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto" data-scroll-id="sal-table">
             <table class="w-full text-xs text-right border-collapse tabular">
               <thead>
                 <tr class="bg-card2 text-[#94a3b8] border-b border-border">
@@ -2242,10 +2603,10 @@
 
         <div class="bg-card border border-border rounded-2xl overflow-hidden">
           <div class="p-3 border-b border-border text-xs font-semibold text-white">План поездок по месяцам (${state.currentYear})</div>
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto" data-scroll-id="proj-plan-table">
             <table class="w-full text-xs text-right border-collapse tabular">
               <thead><tr class="bg-card2 text-[#94a3b8] border-b border-border">${MONTHS.map(mn=>`<th class="py-2 px-2">${mn}</th>`).join("")}</tr></thead>
-              <tbody><tr>${yd.projectsPlan.map((v,i)=>`<td class="p-1"><input type="number" value="${v||0}" onchange="getYearData().projectsPlan[${i}]=Number(this.value)||0;persistState();renderAll()" class="w-20 bg-surface border border-border rounded-lg px-1.5 py-1 text-right text-slate-200" /></td>`).join("")}</tr></tbody>
+              <tbody><tr>${yd.projectsPlan.map((v,i)=>`<td class="p-1"><input data-cell-id="proj-plan-${i}" type="number" value="${v||0}" onchange="getYearData().projectsPlan[${i}]=Number(this.value)||0;persistState();renderAll()" class="w-20 bg-surface border border-border rounded-lg px-1.5 py-1 text-right text-slate-200" /></td>`).join("")}</tr></tbody>
             </table>
           </div>
         </div>
@@ -2262,7 +2623,7 @@
         </div>
 
         <div class="bg-card border border-border rounded-2xl overflow-hidden">
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto" data-scroll-id="proj-table">
             <table class="w-full text-xs text-right border-collapse tabular">
               <thead>
                 <tr class="bg-card2 text-[#94a3b8] border-b border-border">
@@ -2274,7 +2635,7 @@
                   <th class="py-2.5 px-3">Возмещ. ₽</th>
                   <th class="py-2.5 px-3 text-white">Итого ₽</th>
                   <th class="text-left py-2.5 px-3">Комментарий</th>
-                  <th class="py-2.5 px-3"></th>
+                  <th class="py-2.5 px-3 w-16"></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-border/50">
@@ -2290,7 +2651,12 @@
                       <td class="py-2 px-3 text-[#38bdf8]">${p.reimb>0?'−'+fmtNum(p.reimb,2):'—'}</td>
                       <td class="py-2 px-3 font-semibold text-white">${fmtNum(tot, 2)}</td>
                       <td class="text-left py-2 px-3 text-[#94a3b8] max-w-[240px] truncate" title="${escapeHtml(p.comment)}">${escapeHtml(p.comment||'—')}</td>
-                      <td class="py-2 px-3"><button onclick="deleteProject('${p.id}')" class="text-slate-500 hover:text-[#f43f5e]" title="Удалить">✕</button></td>
+                      <td class="py-2 px-3 whitespace-nowrap">
+                        <div class="inline-flex items-center gap-2">
+                          <button onclick="openEditProjectModal('${p.id}')" class="text-slate-400 hover:text-[#38bdf8] p-1" title="Редактировать"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                          <button onclick="deleteProject('${p.id}')" class="text-slate-500 hover:text-[#f43f5e] p-1" title="Удалить">✕</button>
+                        </div>
+                      </td>
                     </tr>`;
                 }).join("")}
               </tbody>
@@ -2301,9 +2667,18 @@
       `;
     }
     window.deleteProject = id => {
-      const yd = getYearData();
-      yd.projects = yd.projects.filter(p => p.id !== id);
-      persistState(); renderAll(); showToast("Запись удалена", "info");
+      const yearKey = state.currentYear;
+      const yd = state.years[yearKey];
+      const idx = yd.projects.findIndex(p => p.id === id);
+      if (idx < 0) return;
+      const removed = yd.projects[idx];
+      yd.projects.splice(idx, 1);
+      persistState(); renderAll();
+      showUndoToast(`Запись «${removed.cat}» удалена`, () => {
+        const target = state.years[yearKey].projects;
+        target.splice(Math.min(idx, target.length), 0, removed);
+        persistState(); renderAll(); showToast("Запись восстановлена");
+      });
     };
 
     // =========================================================================
@@ -2318,51 +2693,74 @@
 
       el.innerHTML = `
         <div class="bg-card border border-border rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-          <div class="flex flex-wrap gap-3 text-xs">
-            <div class="flex items-center gap-2 bg-card2 border border-border rounded-xl px-3 py-2">
+          <div class="flex flex-wrap gap-2.5 text-xs">
+            <div class="flex items-center gap-2 bg-card2 border border-border rounded-xl px-3 py-2" title="Авторасчёт планового кэшбека от плановых расходов">
               <span class="text-[#94a3b8]">Кэшбек %:</span>
-              <input type="number" step="0.1" value="${ps.cashbackPct}" onchange="state.planSettings.cashbackPct=Number(this.value)||0;persistState();renderAll()" class="w-14 bg-surface border border-border rounded-lg px-2 py-0.5 text-right text-white tabular" />
+              <input data-cell-id="bp-cbpct" type="number" step="0.1" value="${ps.cashbackPct}" onchange="state.planSettings.cashbackPct=Number(this.value)||0;persistState();renderAll()" class="w-14 bg-surface border border-border rounded-lg px-2 py-0.5 text-right text-white tabular" />
             </div>
-            <div class="flex items-center gap-2 bg-card2 border border-border rounded-xl px-3 py-2">
+            <div class="flex items-center gap-2 bg-card2 border border-border rounded-xl px-3 py-2" title="Доля безналичных расходов, на которые начисляется кэшбек">
               <span class="text-[#94a3b8]">Б/н %:</span>
-              <input type="number" value="${ps.cashlessPct}" onchange="state.planSettings.cashlessPct=Number(this.value)||0;persistState();renderAll()" class="w-14 bg-surface border border-border rounded-lg px-2 py-0.5 text-right text-white tabular" />
+              <input data-cell-id="bp-clpct" type="number" value="${ps.cashlessPct}" onchange="state.planSettings.cashlessPct=Number(this.value)||0;persistState();renderAll()" class="w-14 bg-surface border border-border rounded-lg px-2 py-0.5 text-right text-white tabular" />
+            </div>
+            <div class="flex items-center gap-2 bg-sky-500/10 border border-sky-500/30 rounded-xl px-3 py-2 text-[#38bdf8] font-semibold tabular">
+              План кэшбека: +${fmtMoney(m.totalPlanCashback, 0)}/год
             </div>
             <div class="flex items-center gap-2 bg-card2 border border-border rounded-xl px-3 py-2">
               <span class="text-[#94a3b8]">Расходы к доходам %:</span>
-              <input type="number" value="${ps.targetExpenseRatio}" onchange="state.planSettings.targetExpenseRatio=Number(this.value)||90;persistState();renderAll()" class="w-14 bg-surface border border-border rounded-lg px-2 py-0.5 text-right text-white tabular" />
+              <input data-cell-id="bp-expratio" type="number" value="${ps.targetExpenseRatio}" onchange="state.planSettings.targetExpenseRatio=Number(this.value)||90;persistState();renderAll()" class="w-14 bg-surface border border-border rounded-lg px-2 py-0.5 text-right text-white tabular" />
             </div>
             <div class="flex items-center px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[#10b981] font-semibold tabular">
               Цель накопления: ${fmtMoney(targetSaveRub, 0)} (${targetSavePct}%)
             </div>
           </div>
-          <button onclick="copyPlanTo2027()" class="px-4 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-xs font-semibold text-indigo-300 transition">Скопировать план в 2027</button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="openCategoriesModal()" class="px-3.5 py-2 rounded-xl bg-card2 hover:bg-slate-800 border border-border text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition">
+              <i data-lucide="tags" class="w-3.5 h-3.5 text-[#38bdf8]"></i> Категории
+            </button>
+            <button onclick="copyPlanTo2027()" class="px-4 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-xs font-semibold text-indigo-300 transition">Скопировать план в 2027</button>
+          </div>
         </div>
 
         <div class="bg-card border border-border rounded-2xl overflow-hidden">
-          <div class="p-4 border-b border-border"><h2 class="text-sm font-semibold text-white">План доходов (${state.currentYear})</h2></div>
-          <div class="overflow-x-auto">
+          <div class="p-4 border-b border-border flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-white">План доходов (${state.currentYear})</h2>
+            <span class="text-[11px] text-[#94a3b8]">Кэшбек считается автоматически: (План рег. + План поездок) × Б/н% × Кэшбек%</span>
+          </div>
+          <div class="overflow-x-auto" data-scroll-id="bp-inc-table">
             <table class="w-full text-xs text-right border-collapse tabular">
               <thead>
                 <tr class="bg-card2 text-[#94a3b8] border-b border-border">
-                  <th class="sticky-col-head text-left py-2.5 px-3">Месяц</th>
+                  <th class="sticky-col-head text-left py-2.5 px-3 min-w-[160px]">Источник</th>
                   ${MONTHS.map(mn=>`<th class="py-2.5 px-2">${mn}</th>`).join("")}
                   <th class="py-2.5 px-3 text-white">ИТОГО</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody class="divide-y divide-border/50">
                 <tr>
                   <td class="sticky-col text-left py-2 px-3 text-[#10b981] font-semibold">Доминант</td>
-                  ${yd.incomePlan.map((v,i)=>`<td class="p-1"><input type="number" value="${v}" onchange="getYearData().incomePlan[${i}]=Number(this.value)||0;persistState();renderAll()" class="w-20 bg-surface border border-border rounded-lg px-1.5 py-1 text-right text-[#10b981]" /></td>`).join("")}
-                  <td class="py-2 px-3 font-bold text-[#10b981]">${fmtNum(m.totalPlanInc, 0)}</td>
+                  ${yd.incomePlan.map((v,i)=>`<td class="p-1"><input data-cell-id="bp-inc-${i}" type="number" value="${v}" onchange="getYearData().incomePlan[${i}]=Number(this.value)||0;persistState();renderAll()" class="w-20 bg-surface border border-border rounded-lg px-1.5 py-1 text-right text-[#10b981]" /></td>`).join("")}
+                  <td class="py-2 px-3 font-semibold text-[#10b981]">${fmtNum(m.totalPlanDom, 0)}</td>
+                </tr>
+                <tr class="bg-card2/30">
+                  <td class="sticky-col text-left py-2 px-3 text-[#38bdf8]">Кэшбек (авто)</td>
+                  ${m.monthCashbackPlan.map(v=>`<td class="py-2 px-2 text-[#38bdf8]/90">${fmtNum(v, 0)}</td>`).join("")}
+                  <td class="py-2 px-3 font-semibold text-[#38bdf8]">${fmtNum(m.totalPlanCashback, 0)}</td>
                 </tr>
               </tbody>
+              <tfoot class="bg-card2 font-semibold border-t border-border">
+                <tr>
+                  <td class="sticky-col-head text-left py-2.5 px-3 text-white">ИТОГО доходы</td>
+                  ${m.monthIncomePlan.map(v=>`<td class="py-2.5 px-2 text-slate-200">${fmtNum(v, 0)}</td>`).join("")}
+                  <td class="py-2.5 px-3 font-bold text-[#10b981]">${fmtNum(m.totalPlanInc, 0)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </div>
 
         <div class="bg-card border border-border rounded-2xl overflow-hidden">
           <div class="p-4 border-b border-border"><h2 class="text-sm font-semibold text-white">План расходов (${state.currentYear})</h2></div>
-          <div class="overflow-x-auto">
+          <div class="overflow-x-auto" data-scroll-id="bp-exp-table">
             <table class="w-full text-xs text-right border-collapse tabular">
               <thead>
                 <tr class="bg-card2 text-[#94a3b8] border-b border-border">
@@ -2375,7 +2773,7 @@
                 ${yd.categories.map((cat, ci) => `
                   <tr class="hover:bg-card2/40">
                     <td class="sticky-col text-left py-1.5 px-3 text-slate-200 whitespace-nowrap">${escapeHtml(cat)}</td>
-                    ${MONTHS.map((_, mi)=>`<td class="p-1"><input type="number" value="${yd.expensePlan[mi][ci]||0}" onchange="getYearData().expensePlan[${mi}][${ci}]=Number(this.value)||0;persistState();renderAll()" class="w-20 bg-surface border border-border/60 rounded-lg px-1.5 py-1 text-right text-slate-200" /></td>`).join("")}
+                    ${MONTHS.map((_, mi)=>`<td class="p-1"><input data-cell-id="bp-exp-${mi}-${ci}" type="number" value="${yd.expensePlan[mi][ci]||0}" onchange="getYearData().expensePlan[${mi}][${ci}]=Number(this.value)||0;persistState();renderAll()" class="w-20 bg-surface border border-border/60 rounded-lg px-1.5 py-1 text-right text-slate-200" /></td>`).join("")}
                     <td class="py-1.5 px-3 font-semibold text-white">${fmtNum(m.catPlanTotals[ci], 0)}</td>
                   </tr>
                 `).join("")}
@@ -2395,175 +2793,563 @@
     window.copyPlanTo2027 = () => {
       const y26 = state.years["2026"], y27 = state.years["2027"];
       y27.incomePlan = [...y26.incomePlan];
-      y27.expensePlan = JSON.parse(JSON.stringify(y26.expensePlan));
       y27.projectsPlan = [...y26.projectsPlan];
+      y26.categories.forEach(catName => {
+        if (!y27.categories.includes(catName)) {
+          y27.categories.push(catName);
+          for (let mi = 0; mi < 12; mi++) {
+            y27.expensePlan[mi].push(0);
+            y27.baseExpenses[mi].push(0);
+            y27.baseReimbursements[mi].push(0);
+          }
+        }
+      });
+      for (let mi = 0; mi < 12; mi++) {
+        y27.categories.forEach((catName, ci27) => {
+          const ci26 = y26.categories.indexOf(catName);
+          y27.expensePlan[mi][ci27] = ci26 >= 0 ? (Number(y26.expensePlan[mi][ci26]) || 0) : 0;
+        });
+      }
       persistState(); renderAll(); showToast("План из 2026 скопирован в 2027");
     };
 
     // =========================================================================
-    // MODALS: QUICK ADD & AUTH
+    // MODALS: CORE, QUICK ADD, AUTH / CLOUD SYNC
     // =========================================================================
     function openModal(html) {
-      document.getElementById("modalBox").innerHTML = html;
-      document.getElementById("modalOverlay").classList.remove("hidden");
+      const box = document.getElementById("modalBox");
+      const overlay = document.getElementById("modalOverlay");
+      if (!box || !overlay) return;
+      box.innerHTML = html;
+      overlay.classList.remove("hidden");
       refreshIcons();
     }
-    window.closeModal = () => document.getElementById("modalOverlay").classList.add("hidden");
+    window.closeModal = function () {
+      const overlay = document.getElementById("modalOverlay");
+      if (overlay) overlay.classList.add("hidden");
+    };
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") window.closeModal();
+    });
 
+    let quickAddType = "expense";
     window.openQuickAddModal = function (defaultType = "expense") {
+      quickAddType = ["expense", "reimbursement", "income", "trip"].includes(defaultType) ? defaultType : "expense";
+      renderQuickAddModal();
+    };
+    window.switchQuickAddTab = function (type) {
+      quickAddType = type;
+      renderQuickAddModal();
+    };
+
+    function renderQuickAddModal() {
       const yd = getYearData();
-      const curM = new Date().getMonth();
-      openModal(`
-        <h3 class="text-base font-bold text-white mb-4">Новая операция (${state.currentYear})</h3>
-        <div class="space-y-3 text-sm">
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            ${[["expense","Трата","rose"],["reimbursement","Возмещение","sky"],["income","Доход","emerald"],["trip","Поездка","amber"]].map(([val,lbl,col]) => `
-              <label class="cursor-pointer">
-                <input type="radio" name="qaType" value="${val}" ${defaultType===val?'checked':''} onchange="toggleQaFields()" class="peer hidden" />
-                <div class="py-2 text-center rounded-xl border border-border bg-surface peer-checked:bg-${col}-500/20 peer-checked:border-${col}-500 peer-checked:text-${col}-300 font-semibold text-xs transition">${lbl}</div>
-              </label>
-            `).join("")}
-          </div>
+      const curMonth = new Date().getFullYear() === Number(state.currentYear) ? new Date().getMonth() : 11;
+      const tabBtn = (id, label, activeCls) =>
+        `<button onclick="switchQuickAddTab('${id}')" class="py-2 px-2 rounded-xl text-xs font-semibold transition border ${quickAddType===id ? activeCls : 'bg-surface border-border text-[#94a3b8] hover:text-white'}">${label}</button>`;
+
+      let fieldsHtml = "";
+      if (quickAddType === "expense" || quickAddType === "reimbursement") {
+        fieldsHtml = `
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs text-[#94a3b8] mb-1">Месяц</label>
               <select id="qaMonth" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white">
-                ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${i===curM?'selected':''}>${n}</option>`).join("")}
+                ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${i===curMonth?'selected':''}>${n}</option>`).join("")}
               </select>
             </div>
-            <div id="qaCatWrap">
+            <div>
               <label class="block text-xs text-[#94a3b8] mb-1">Категория</label>
               <select id="qaCat" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white">
                 ${yd.categories.map((c,i)=>`<option value="${i}">${escapeHtml(c)}</option>`).join("")}
               </select>
             </div>
-            <div id="qaIncWrap" class="hidden">
-              <label class="block text-xs text-[#94a3b8] mb-1">Источник</label>
-              <select id="qaIncSrc" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white">
-                <option value="dominant">Доминант</option>
-                <option value="cashback">Кэшбек</option>
-                <option value="other">Иное</option>
-              </select>
-            </div>
-            <div id="qaTripCatWrap" class="hidden">
-              <label class="block text-xs text-[#94a3b8] mb-1">Статья поездки</label>
-              <input id="qaTripCat" type="text" placeholder="Билеты, отель..." class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white" />
-            </div>
-          </div>
-          <div id="qaTripExtra" class="hidden grid grid-cols-3 gap-2">
-            <div><label class="block text-[11px] text-[#94a3b8] mb-1">Валюта</label><input id="qaTripCurr" type="number" step="0.01" value="0" class="w-full bg-surface border border-border rounded-xl px-2 py-1.5 text-white" /></div>
-            <div><label class="block text-[11px] text-[#94a3b8] mb-1">Курс</label><input id="qaTripRate" type="number" step="0.01" value="0" class="w-full bg-surface border border-border rounded-xl px-2 py-1.5 text-white" /></div>
-            <div><label class="block text-[11px] text-[#94a3b8] mb-1">Возмещ. ₽</label><input id="qaTripReimb" type="text" value="0" class="w-full bg-surface border border-border rounded-xl px-2 py-1.5 text-white" /></div>
           </div>
           <div>
-            <label class="block text-xs text-[#94a3b8] mb-1">Сумма ₽ (можно формулой: 150+240.5)</label>
-            <input id="qaAmount" type="text" placeholder="0" autofocus class="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-base font-semibold text-white focus:outline-none focus:border-[#10b981]" />
+            <label class="block text-xs text-[#94a3b8] mb-1">Сумма ₽ (можно формулой, например 450+120)</label>
+            <input id="qaAmount" type="text" placeholder="0" autofocus class="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-base font-semibold text-white tabular focus:outline-none focus:border-[#10b981]" />
           </div>
           <div>
             <label class="block text-xs text-[#94a3b8] mb-1">Комментарий</label>
-            <input id="qaComment" type="text" placeholder="Необязательно" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white" />
+            <input id="qaComment" type="text" placeholder="Например, Пятёрочка / такси" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white" />
+          </div>
+        `;
+      } else if (quickAddType === "income") {
+        fieldsHtml = `
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-[#94a3b8] mb-1">Месяц</label>
+              <select id="qaMonth" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white">
+                ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${i===curMonth?'selected':''}>${n}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-[#94a3b8] mb-1">Источник</label>
+              <select id="qaIncSource" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white">
+                <option value="dominant">Доминант (ЗП)</option>
+                <option value="cashback">Кэшбек</option>
+                <option value="other">Иное / командировочные</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs text-[#94a3b8] mb-1">Сумма ₽ (прибавится к месяцу)</label>
+            <input id="qaAmount" type="text" placeholder="0" autofocus class="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-base font-semibold text-[#10b981] tabular focus:outline-none focus:border-[#10b981]" />
+          </div>
+          <div>
+            <label class="block text-xs text-[#94a3b8] mb-1">Комментарий (опционально)</label>
+            <input id="qaComment" type="text" placeholder="Аванс, кэшбек, премия..." class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white" />
+          </div>
+        `;
+      } else {
+        fieldsHtml = `
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-[#94a3b8] mb-1">Месяц</label>
+              <select id="qaMonth" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white">
+                ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${i===curMonth?'selected':''}>${n}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-[#94a3b8] mb-1">Статья поездки</label>
+              <input id="qaTripCat" type="text" placeholder="Билеты, жильё, еда..." class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white" />
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label class="block text-[11px] text-[#94a3b8] mb-1">Валюта</label><input id="qaTripCurr" type="number" step="0.01" placeholder="0" oninput="updateQuickTripPreview()" class="w-full bg-surface border border-border rounded-xl px-2 py-1.5 text-white tabular" /></div>
+            <div><label class="block text-[11px] text-[#94a3b8] mb-1">Курс</label><input id="qaTripRate" type="number" step="0.01" placeholder="0" oninput="updateQuickTripPreview()" class="w-full bg-surface border border-border rounded-xl px-2 py-1.5 text-white tabular" /></div>
+            <div><label class="block text-[11px] text-[#94a3b8] mb-1">Возмещ. ₽</label><input id="qaTripReimb" type="text" placeholder="0" oninput="updateQuickTripPreview()" class="w-full bg-surface border border-border rounded-xl px-2 py-1.5 text-white tabular" /></div>
+          </div>
+          <div>
+            <label class="block text-xs text-[#94a3b8] mb-1">Сумма ₽ (можно формулой)</label>
+            <input id="qaTripRub" type="text" placeholder="0" oninput="updateQuickTripPreview()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-base font-semibold text-white tabular focus:outline-none focus:border-[#10b981]" />
+          </div>
+          <div class="px-3 py-2 rounded-xl bg-card2 border border-border text-xs flex justify-between items-center">
+            <span class="text-[#94a3b8]">Итого по позиции:</span>
+            <span id="qaTripPreview" class="text-sm font-bold text-white tabular">${fmtMoney(0)}</span>
+          </div>
+          <div>
+            <label class="block text-xs text-[#94a3b8] mb-1">Комментарий / направление</label>
+            <input id="qaComment" type="text" placeholder="Например, Турция / Сочи" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white" />
+          </div>
+        `;
+      }
+
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-3">Новая операция (${state.currentYear})</h3>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-4">
+          ${tabBtn("expense", "Трата", "bg-rose-500/20 border-rose-500 text-rose-300")}
+          ${tabBtn("reimbursement", "Возмещ.", "bg-sky-500/20 border-sky-500 text-sky-300")}
+          ${tabBtn("income", "Доход", "bg-emerald-500/20 border-emerald-500 text-emerald-300")}
+          ${tabBtn("trip", "Поездка", "bg-indigo-500/20 border-indigo-500 text-indigo-300")}
+        </div>
+        <div class="space-y-3 text-sm">
+          ${fieldsHtml}
+          <div class="flex gap-2 pt-2">
+            <button onclick="submitQuickAdd()" class="flex-1 py-2.5 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold transition">Сохранить</button>
+            <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 transition">Отмена</button>
+          </div>
+        </div>
+      `);
+    }
+
+    window.updateQuickTripPreview = function () {
+      const curr = Number(document.getElementById("qaTripCurr")?.value) || 0;
+      const rate = Number(document.getElementById("qaTripRate")?.value) || 0;
+      const rub = safeEvalMath(document.getElementById("qaTripRub")?.value);
+      const reimb = safeEvalMath(document.getElementById("qaTripReimb")?.value);
+      const prev = document.getElementById("qaTripPreview");
+      if (prev) prev.textContent = fmtMoney(curr * rate + rub - reimb);
+    };
+
+    window.submitQuickAdd = function () {
+      const yd = getYearData();
+      const month = Number(document.getElementById("qaMonth")?.value) || 0;
+      const comment = (document.getElementById("qaComment")?.value || "").trim();
+
+      if (quickAddType === "expense" || quickAddType === "reimbursement") {
+        const amt = safeEvalMath(document.getElementById("qaAmount")?.value);
+        if (amt <= 0) { showToast("Введите сумму больше 0", "error"); return; }
+        const catIdx = Number(document.getElementById("qaCat")?.value) || 0;
+        yd.transactions.push({
+          id: "tx_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+          type: quickAddType,
+          month,
+          categoryIndex: catIdx,
+          amount: amt,
+          comment,
+          createdAt: Date.now()
+        });
+        persistState(); closeModal(); renderAll();
+        showToast(quickAddType === "expense" ? `Трата ${fmtMoney(amt)} добавлена` : `Возмещение ${fmtMoney(amt)} добавлено`);
+      } else if (quickAddType === "income") {
+        const amt = safeEvalMath(document.getElementById("qaAmount")?.value);
+        if (amt <= 0) { showToast("Введите сумму больше 0", "error"); return; }
+        const src = document.getElementById("qaIncSource")?.value || "dominant";
+        yd.incomes[month][src] = Math.round(((Number(yd.incomes[month][src]) || 0) + amt) * 100) / 100;
+        if (comment) {
+          yd.incomes[month].comment = yd.incomes[month].comment ? `${yd.incomes[month].comment}; ${comment}` : comment;
+        }
+        persistState(); closeModal(); renderAll();
+        showToast(`Доход +${fmtMoney(amt)} добавлен в ${MONTHS_FULL[month]}`);
+      } else {
+        const curr = Number(document.getElementById("qaTripCurr")?.value) || 0;
+        const rate = Number(document.getElementById("qaTripRate")?.value) || 0;
+        const rub = safeEvalMath(document.getElementById("qaTripRub")?.value);
+        const reimb = safeEvalMath(document.getElementById("qaTripReimb")?.value);
+        if (rub <= 0 && curr <= 0 && reimb <= 0) { showToast("Введите сумму поездки", "error"); return; }
+        const cat = (document.getElementById("qaTripCat")?.value || "").trim() || "Поездка";
+        yd.projects.push({
+          id: "p_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+          m: month, cat, curr, rate, rub, reimb, comment
+        });
+        persistState(); closeModal(); renderAll();
+        showToast(`Запись «${cat}» добавлена в поездки`);
+      }
+    };
+
+    window.openAuthModal = function () {
+      const cfg = getFirebaseConfig();
+      const projId = cfg?.projectId || "не задан";
+      const isSignedIn = Boolean(currentUser && !currentUser.isAnonymous);
+
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-1 flex items-center gap-2">
+          <i data-lucide="cloud" class="w-5 h-5 text-[#10b981]"></i>
+          Облачная синхронизация
+        </h3>
+        <p class="text-xs text-[#94a3b8] mb-4">Проект Firebase: <code class="text-slate-200">${escapeHtml(projId)}</code></p>
+
+        ${isSignedIn ? `
+          <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3.5 mb-4 space-y-2">
+            <div class="text-xs text-emerald-300 font-semibold">Синхронизация активна</div>
+            <div class="text-sm text-white font-medium truncate">${escapeHtml(currentUser.email || currentUser.uid)}</div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button onclick="forcePushToCloud()" class="py-2 px-3 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition">Отправить в облако</button>
+              <button onclick="handleSignOut()" class="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 font-semibold text-xs transition">Выйти</button>
+            </div>
+          </div>
+        ` : `
+          <div class="space-y-3 mb-4">
+            <button onclick="handleGoogleLogin()" class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-sm flex items-center justify-center gap-2 transition">
+              <i data-lucide="log-in" class="w-4 h-4"></i>
+              Войти через Google
+            </button>
+
+            <div class="relative flex items-center py-1">
+              <div class="flex-grow border-t border-border"></div>
+              <span class="mx-3 text-[11px] text-[#94a3b8]">или по Email и паролю</span>
+              <div class="flex-grow border-t border-border"></div>
+            </div>
+
+            <input id="auEmail" type="email" placeholder="Email" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#10b981]" />
+            <input id="auPass" type="password" placeholder="Пароль (от 6 символов)" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#10b981]" />
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="handleEmailLogin(false)" class="py-2 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition">Войти</button>
+              <button onclick="handleEmailLogin(true)" class="py-2 rounded-xl bg-card2 hover:bg-slate-800 border border-border text-slate-200 font-semibold text-xs transition">Регистрация</button>
+            </div>
+          </div>
+        `}
+
+        <details class="mb-4 bg-card2/60 border border-border rounded-xl p-3 text-xs">
+          <summary class="cursor-pointer text-[#94a3b8] font-medium">Настроить другой Firebase JSON</summary>
+          <div class="mt-2 space-y-2">
+            <textarea id="fbCfgInput" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' class="w-full bg-surface border border-border rounded-lg p-2 text-[11px] text-slate-200 font-mono focus:outline-none focus:border-[#38bdf8]"></textarea>
+            <div class="flex gap-2">
+              <button onclick="saveFbConfig()" class="px-3 py-1.5 rounded-lg bg-sky-500/20 text-[#38bdf8] font-semibold">Применить JSON</button>
+              <button onclick="localStorage.removeItem('${FB_CONFIG_KEY}');location.reload()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300">Сбросить</button>
+            </div>
+          </div>
+        </details>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
+          <div class="flex items-center gap-3">
+            <button onclick="exportJSON()" class="text-xs text-[#38bdf8] hover:underline flex items-center gap-1">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Экспорт JSON
+            </button>
+            <label class="text-xs text-[#10b981] hover:underline flex items-center gap-1 cursor-pointer">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i> Импорт JSON
+              <input type="file" accept=".json" class="hidden" onchange="importJSON(event)" />
+            </label>
+          </div>
+          <button onclick="closeModal()" class="px-4 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs">Закрыть</button>
+        </div>
+      `);
+    };
+
+    function openSyncConflictModal(localIso, cloudIso) {
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-2 flex items-center gap-2">
+          <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400 shrink-0"></i>
+          Обнаружены более свежие локальные данные
+        </h3>
+        <p class="text-xs text-[#94a3b8] mb-3 leading-relaxed">
+          На этом устройстве есть изменения, сделанные позже последней версии в облаке. Выберите, какую версию сохранить:
+        </p>
+        <div class="space-y-2 mb-4 text-xs tabular">
+          <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2 flex items-center justify-between">
+            <span class="text-emerald-300 font-semibold">Локально на устройстве</span>
+            <span class="text-white">${escapeHtml(formatLastUpdated(localIso))}</span>
+          </div>
+          <div class="bg-card2 border border-border rounded-xl px-3 py-2 flex items-center justify-between">
+            <span class="text-[#94a3b8] font-semibold">В облаке Firebase</span>
+            <span class="text-slate-200">${escapeHtml(formatLastUpdated(cloudIso))}</span>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <button onclick="resolveSyncConflict('local')" class="w-full py-2.5 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition">Отправить локальные в облако</button>
+          <button onclick="resolveSyncConflict('cloud')" class="w-full py-2.5 rounded-xl bg-card2 hover:bg-slate-800 border border-border text-slate-200 font-semibold text-sm transition">Загрузить версию из облака</button>
+        </div>
+      `);
+    }
+
+    window.resolveSyncConflict = async choice => {
+      if (choice === "cloud" && pendingCloudState) {
+        state = pendingCloudState;
+        window.state = state;
+        pendingCloudState = null;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+        closeModal();
+        renderAll();
+        showToast("Загружена версия из облака", "info");
+      } else {
+        pendingCloudState = null;
+        closeModal();
+        await pushStateToCloud(true);
+      }
+    };
+
+    // =========================================================================
+    // MODALS: EDIT TRANSACTION, EDIT TRIP, MANAGE CATEGORIES
+    // =========================================================================
+    window.openEditTransactionModal = id => {
+      const yd = getYearData();
+      const tx = (yd.transactions || []).find(t => t.id === id);
+      if (!tx) return;
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-4">Редактировать операцию (${state.currentYear})</h3>
+        <div class="space-y-3 text-sm">
+          <div class="grid grid-cols-2 gap-2">
+            <label class="cursor-pointer">
+              <input type="radio" name="etType" value="expense" ${tx.type==="expense"?"checked":""} class="peer hidden" />
+              <div class="py-2 text-center rounded-xl border border-border bg-surface peer-checked:bg-rose-500/20 peer-checked:border-rose-500 peer-checked:text-rose-300 font-semibold text-xs transition">Трата</div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="etType" value="reimbursement" ${tx.type==="reimbursement"?"checked":""} class="peer hidden" />
+              <div class="py-2 text-center rounded-xl border border-border bg-surface peer-checked:bg-sky-500/20 peer-checked:border-sky-500 peer-checked:text-sky-300 font-semibold text-xs transition">Возмещение</div>
+            </label>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-[#94a3b8] mb-1">Месяц</label>
+              <select id="etMonth" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white">
+                ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${i===tx.month?'selected':''}>${n}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-[#94a3b8] mb-1">Категория</label>
+              <select id="etCat" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white">
+                ${yd.categories.map((c,i)=>`<option value="${i}" ${i===tx.categoryIndex?'selected':''}>${escapeHtml(c)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs text-[#94a3b8] mb-1">Сумма ₽ (можно формулой)</label>
+            <input id="etAmount" type="text" value="${tx.amount}" class="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-base font-semibold text-white tabular focus:outline-none focus:border-[#10b981]" />
+          </div>
+          <div>
+            <label class="block text-xs text-[#94a3b8] mb-1">Комментарий</label>
+            <input id="etComment" type="text" value="${escapeHtml(tx.comment||'')}" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white" />
           </div>
           <div class="flex gap-2 pt-2">
-            <button onclick="submitQuickAdd()" class="flex-1 py-2.5 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold">Сохранить</button>
+            <button onclick="submitEditTransaction('${tx.id}')" class="flex-1 py-2.5 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold">Сохранить</button>
             <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300">Отмена</button>
           </div>
         </div>
       `);
-      toggleQaFields();
     };
 
-    window.toggleQaFields = () => {
-      const t = document.querySelector('input[name="qaType"]:checked')?.value || "expense";
-      document.getElementById("qaCatWrap").classList.toggle("hidden", t === "income" || t === "trip");
-      document.getElementById("qaIncWrap").classList.toggle("hidden", t !== "income");
-      document.getElementById("qaTripCatWrap").classList.toggle("hidden", t !== "trip");
-      document.getElementById("qaTripExtra").classList.toggle("hidden", t !== "trip");
-    };
-
-    window.submitQuickAdd = () => {
-      const t = document.querySelector('input[name="qaType"]:checked').value;
-      const month = Number(document.getElementById("qaMonth").value);
-      const amount = safeEvalMath(document.getElementById("qaAmount").value);
-      const comment = document.getElementById("qaComment").value.trim();
+    window.submitEditTransaction = id => {
       const yd = getYearData();
-
-      if (t === "trip") {
-        const curr = Number(document.getElementById("qaTripCurr").value) || 0;
-        const rate = Number(document.getElementById("qaTripRate").value) || 0;
-        const reimb = safeEvalMath(document.getElementById("qaTripReimb").value);
-        if (amount <= 0 && curr <= 0) { showToast("Введите сумму", "error"); return; }
-        yd.projects.push({ id: "p_" + Date.now(), m: month, cat: document.getElementById("qaTripCat").value.trim() || "Поездка", curr, rate, rub: amount, reimb, comment });
-        showToast("Расход в поездку добавлен");
-      } else if (t === "income") {
-        if (amount <= 0) { showToast("Введите сумму > 0", "error"); return; }
-        const src = document.getElementById("qaIncSrc").value;
-        yd.incomes[month][src] = Math.round(((Number(yd.incomes[month][src])||0) + amount) * 100) / 100;
-        if (comment) yd.incomes[month].comment = yd.incomes[month].comment ? `${yd.incomes[month].comment}; ${comment}` : comment;
-        showToast(`Доход +${fmtMoney(amount)} добавлен`);
-      } else {
-        if (amount <= 0) { showToast("Введите сумму > 0", "error"); return; }
-        yd.transactions.push({
-          id: "tx_" + Date.now(), type: t, month,
-          categoryIndex: Number(document.getElementById("qaCat").value),
-          amount, comment, createdAt: Date.now()
-        });
-        showToast(`${t==='expense'?'Трата':'Возмещение'} ${fmtMoney(amount)} добавлено`);
-      }
-      persistState(); closeModal(); renderAll();
+      const tx = (yd.transactions || []).find(t => t.id === id);
+      if (!tx) return;
+      const amt = safeEvalMath(document.getElementById("etAmount").value);
+      if (amt <= 0) { showToast("Введите сумму > 0", "error"); return; }
+      tx.type = document.querySelector('input[name="etType"]:checked')?.value === "reimbursement" ? "reimbursement" : "expense";
+      tx.month = Number(document.getElementById("etMonth").value);
+      tx.categoryIndex = Number(document.getElementById("etCat").value);
+      tx.amount = amt;
+      tx.comment = document.getElementById("etComment").value.trim();
+      persistState(); closeModal(); renderAll(); showToast("Операция обновлена");
     };
 
-    window.openAuthModal = () => {
-      const hasFb = !!fbAuth;
-      const activeCfg = getFirebaseConfig();
-      const isSigned = currentUser && !currentUser.isAnonymous;
+    window.openEditProjectModal = id => {
+      const yd = getYearData();
+      const p = yd.projects.find(item => item.id === id);
+      if (!p) return;
+      const tot = (Number(p.curr)||0)*(Number(p.rate)||0) + (Number(p.rub)||0) - (Number(p.reimb)||0);
       openModal(`
-        <h3 class="text-base font-bold text-white mb-2">Хранение и облачная синхронизация</h3>
-        <p class="text-xs text-[#94a3b8] mb-4">После входа через Google (или Email) все изменения автоматически сохраняются в облаке <b class="text-slate-200">${escapeHtml(activeCfg?.projectId || "Firebase")}</b> и синхронизируются между ПК, телефоном и планшетом.</p>
-        ${hasFb ? (isSigned ? `
-          <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 mb-3 text-xs text-emerald-300 flex items-center justify-between gap-2">
-            <span>Вход выполнен: <b class="text-white">${escapeHtml(currentUser.email || currentUser.uid)}</b></span>
-            <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
-          </div>
-          <div class="grid grid-cols-2 gap-2 mb-3">
-            <button onclick="forcePushToCloud()" class="py-2 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-[#38bdf8] font-semibold text-xs transition">Отправить в облако</button>
-            <button onclick="handleSignOut()" class="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[#f43f5e] font-semibold text-xs transition">Выйти</button>
-          </div>
-        ` : `
-          <div class="space-y-2.5 mb-4">
-            <button onclick="handleGoogleLogin()" class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-sm flex items-center justify-center gap-2 transition shadow">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.7-2.6C16.9 3.2 14.7 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12S6.6 21.8 12 21.8c6.9 0 9.6-4.8 9.6-7.3 0-.5-.1-.9-.1-1.3H12z"/>
-              </svg>
-              Войти через Google
-            </button>
-            <div class="flex items-center gap-2 text-[11px] text-[#94a3b8] py-1">
-              <span class="flex-1 h-px bg-border"></span>
-              <span>или по почте (если включено)</span>
-              <span class="flex-1 h-px bg-border"></span>
+        <h3 class="text-base font-bold text-white mb-4">Редактировать запись поездки (${state.currentYear})</h3>
+        <div class="space-y-3 text-sm">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-[#94a3b8] mb-1">Месяц</label>
+              <select id="epMonth" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white">
+                ${MONTHS_FULL.map((n,i)=>`<option value="${i}" ${i===p.m?'selected':''}>${n}</option>`).join("")}
+              </select>
             </div>
-            <input id="auEmail" type="email" placeholder="Email" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#10b981]" />
-            <input id="auPass" type="password" placeholder="Пароль (мин. 6 символов)" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#10b981]" />
-            <div class="grid grid-cols-2 gap-2">
-              <button onclick="handleEmailLogin(false)" class="py-2 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition">Войти</button>
-              <button onclick="handleEmailLogin(true)" class="py-2 rounded-xl bg-card2 hover:bg-slate-800 border border-border text-white text-sm transition">Регистрация</button>
+            <div>
+              <label class="block text-xs text-[#94a3b8] mb-1">Статья</label>
+              <input id="epCat" type="text" value="${escapeHtml(p.cat)}" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white" />
             </div>
           </div>
-        `) : `
-          <div class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 mb-3 text-xs text-amber-300">Сейчас активен <b>локальный режим</b> (данные хранятся в этом браузере).</div>
-        `}
-        <details class="bg-card2 border border-border rounded-xl p-3 mb-3 text-xs">
-          <summary class="cursor-pointer font-semibold text-slate-200">Переопределить JSON-конфиг Firebase (необязательно)</summary>
-          <textarea id="fbCfgInput" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' class="w-full mt-2 bg-surface border border-border rounded-lg p-2 text-xs text-white font-mono">${escapeHtml(localStorage.getItem(FB_CONFIG_KEY)||'')}</textarea>
-          <div class="flex gap-2 mt-2">
-            <button onclick="saveFbConfig()" class="px-3 py-1.5 rounded-lg bg-[#10b981] text-slate-950 font-semibold">Сохранить и перезагрузить</button>
-            <button onclick="localStorage.removeItem('${FB_CONFIG_KEY}');location.reload()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300">Вернуть встроенный</button>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label class="block text-[11px] text-[#94a3b8] mb-1">Валюта</label><input id="epCurr" type="number" step="0.01" value="${p.curr||0}" oninput="updateEditTripPreview()" class="w-full bg-surface border border-border rounded-xl px-2 py-1.5 text-white tabular" /></div>
+            <div><label class="block text-[11px] text-[#94a3b8] mb-1">Курс</label><input id="epRate" type="number" step="0.01" value="${p.rate||0}" oninput="updateEditTripPreview()" class="w-full bg-surface border border-border rounded-xl px-2 py-1.5 text-white tabular" /></div>
+            <div><label class="block text-[11px] text-[#94a3b8] mb-1">Возмещ. ₽</label><input id="epReimb" type="text" value="${p.reimb||0}" oninput="updateEditTripPreview()" class="w-full bg-surface border border-border rounded-xl px-2 py-1.5 text-white tabular" /></div>
           </div>
-        </details>
-        <div class="flex items-center justify-between pt-2 border-t border-border">
-          <button onclick="exportJSON()" class="text-xs text-[#38bdf8] hover:underline">Скачать JSON-бэкап</button>
-          <button onclick="closeModal()" class="px-4 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs">Закрыть</button>
+          <div>
+            <label class="block text-xs text-[#94a3b8] mb-1">Сумма ₽ (можно формулой)</label>
+            <input id="epRub" type="text" value="${p.rub||0}" oninput="updateEditTripPreview()" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-base font-semibold text-white tabular focus:outline-none focus:border-[#10b981]" />
+          </div>
+          <div class="px-3 py-2 rounded-xl bg-card2 border border-border text-xs flex justify-between items-center">
+            <span class="text-[#94a3b8]">Итого по позиции:</span>
+            <span id="epTotalPreview" class="text-sm font-bold text-white tabular">${fmtMoney(tot)}</span>
+          </div>
+          <div>
+            <label class="block text-xs text-[#94a3b8] mb-1">Комментарий</label>
+            <input id="epComment" type="text" value="${escapeHtml(p.comment||'')}" class="w-full bg-surface border border-border rounded-xl px-3 py-2 text-white" />
+          </div>
+          <div class="flex gap-2 pt-2">
+            <button onclick="submitEditProject('${p.id}')" class="flex-1 py-2.5 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold">Сохранить</button>
+            <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300">Отмена</button>
+          </div>
         </div>
       `);
+    };
+
+    window.updateEditTripPreview = () => {
+      const curr = Number(document.getElementById("epCurr")?.value) || 0;
+      const rate = Number(document.getElementById("epRate")?.value) || 0;
+      const rub = safeEvalMath(document.getElementById("epRub")?.value);
+      const reimb = safeEvalMath(document.getElementById("epReimb")?.value);
+      const prev = document.getElementById("epTotalPreview");
+      if (prev) prev.textContent = fmtMoney(curr * rate + rub - reimb);
+    };
+
+    window.submitEditProject = id => {
+      const yd = getYearData();
+      const p = yd.projects.find(item => item.id === id);
+      if (!p) return;
+      const curr = Number(document.getElementById("epCurr").value) || 0;
+      const rate = Number(document.getElementById("epRate").value) || 0;
+      const rub = safeEvalMath(document.getElementById("epRub").value);
+      const reimb = safeEvalMath(document.getElementById("epReimb").value);
+      if (rub <= 0 && curr <= 0 && reimb <= 0) { showToast("Введите сумму", "error"); return; }
+      p.m = Number(document.getElementById("epMonth").value);
+      p.cat = document.getElementById("epCat").value.trim() || "Поездка";
+      p.curr = curr;
+      p.rate = rate;
+      p.rub = rub;
+      p.reimb = reimb;
+      p.comment = document.getElementById("epComment").value.trim();
+      persistState(); closeModal(); renderAll(); showToast("Запись поездки обновлена");
+    };
+
+    window.openCategoriesModal = () => {
+      const yd = getYearData();
+      const m = computeYearMetrics(yd);
+      openModal(`
+        <h3 class="text-base font-bold text-white mb-1">Управление категориями (${state.currentYear})</h3>
+        <p class="text-xs text-[#94a3b8] mb-3">Переименовывайте, добавляйте или удаляйте статьи расходов. При удалении операции переносятся в первую оставшуюся категорию.</p>
+        <div class="flex gap-2 mb-4">
+          <input id="newCatInput" type="text" placeholder="Новая категория..." onkeydown="if(event.key==='Enter') addCategory()" class="flex-1 bg-surface border border-border rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#10b981]" />
+          <button onclick="addCategory()" class="px-4 py-2 rounded-xl bg-[#10b981] hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm shrink-0">Добавить</button>
+        </div>
+        <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-1">
+          ${yd.categories.map((cat, ci) => {
+            const sumNet = m.catNetTotals[ci] || 0;
+            const txCount = (yd.transactions || []).filter(t => t.categoryIndex === ci).length;
+            const isConfirm = pendingDelCatIdx === ci;
+            return `
+              <div class="bg-card2 border ${isConfirm?'border-rose-500/60':'border-border'} rounded-xl px-2.5 py-2 space-y-2">
+                <div class="flex items-center gap-2">
+                  <input id="catRename_${ci}" type="text" value="${escapeHtml(cat)}" onchange="renameCategory(${ci}, this.value)" class="flex-1 min-w-0 bg-surface/80 border border-border/60 rounded-lg px-2.5 py-1 text-xs sm:text-sm text-white focus:outline-none focus:border-[#38bdf8]" />
+                  <span class="text-[10px] text-[#94a3b8] tabular whitespace-nowrap hidden sm:inline">${fmtNum(sumNet, 0)} ₽</span>
+                  <button onclick="renameCategory(${ci}, document.getElementById('catRename_${ci}').value)" class="p-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-[#38bdf8] shrink-0" title="Сохранить имя"><i data-lucide="check" class="w-3.5 h-3.5"></i></button>
+                  <button onclick="askDeleteCategory(${ci})" class="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/25 text-[#f43f5e] shrink-0" title="Удалить категорию"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                </div>
+                ${isConfirm ? `
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-300 pt-1 border-t border-border/60">
+                    <span>Удалить? (сумма: ${fmtMoney(sumNet, 0)}${txCount ? `, оп.: ${txCount}` : ""})</span>
+                    <div class="flex gap-1.5">
+                      <button onclick="executeDeleteCategory(${ci})" class="px-2.5 py-1 rounded-lg bg-rose-500 text-white font-semibold">Да, удалить</button>
+                      <button onclick="pendingDelCatIdx=null;openCategoriesModal()" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300">Отмена</button>
+                    </div>
+                  </div>
+                ` : ""}
+              </div>`;
+          }).join("")}
+        </div>
+        <div class="flex justify-end pt-3 mt-3 border-t border-border">
+          <button onclick="pendingDelCatIdx=null;closeModal()" class="px-4 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs">Готово</button>
+        </div>
+      `);
+    };
+
+    window.addCategory = () => {
+      const inp = document.getElementById("newCatInput");
+      const name = (inp?.value || "").trim();
+      if (!name) return;
+      const yd = getYearData();
+      if (yd.categories.some(c => c.toLowerCase() === name.toLowerCase())) {
+        showToast("Такая категория уже есть", "error");
+        return;
+      }
+      yd.categories.push(name);
+      for (let mi = 0; mi < 12; mi++) {
+        yd.expensePlan[mi].push(0);
+        yd.baseExpenses[mi].push(0);
+        yd.baseReimbursements[mi].push(0);
+      }
+      persistState(); renderAll(); openCategoriesModal(); showToast(`Категория «${name}» добавлена`);
+    };
+
+    window.renameCategory = (ci, val) => {
+      const name = String(val || "").trim();
+      const yd = getYearData();
+      if (!name || !yd.categories[ci] || yd.categories[ci] === name) return;
+      yd.categories[ci] = name;
+      persistState(); renderAll(); showToast("Название категории обновлено", "info");
+    };
+
+    window.askDeleteCategory = ci => {
+      const yd = getYearData();
+      if (yd.categories.length <= 1) {
+        showToast("Нельзя удалить последнюю категорию", "error");
+        return;
+      }
+      pendingDelCatIdx = pendingDelCatIdx === ci ? null : ci;
+      openCategoriesModal();
+    };
+
+    window.executeDeleteCategory = ci => {
+      const yd = getYearData();
+      if (yd.categories.length <= 1) return;
+      const name = yd.categories[ci];
+      yd.categories.splice(ci, 1);
+      for (let mi = 0; mi < 12; mi++) {
+        yd.expensePlan[mi].splice(ci, 1);
+        yd.baseExpenses[mi].splice(ci, 1);
+        yd.baseReimbursements[mi].splice(ci, 1);
+      }
+      yd.transactions = (yd.transactions || []).map(tx => {
+        if (tx.categoryIndex === ci) return { ...tx, categoryIndex: 0 };
+        if (tx.categoryIndex > ci) return { ...tx, categoryIndex: tx.categoryIndex - 1 };
+        return tx;
+      });
+      pendingDelCatIdx = null;
+      persistState(); renderAll(); openCategoriesModal(); showToast(`Категория «${name}» удалена`, "info");
     };
 
     window.forcePushToCloud = async () => {
@@ -2629,17 +3415,15 @@
         try {
           const parsed = JSON.parse(e.target.result);
           if (parsed && parsed.years && parsed.years["2026"]) {
-            if (!parsed.cards) parsed.cards = JSON.parse(JSON.stringify(DEFAULT_CARDS));
-            if (typeof parsed.cards.alfa !== "number" || !Number.isFinite(parsed.cards.alfa)) {
-              parsed.cards.alfa = DEFAULT_CARDS.alfa;
-            }
-            if (!parsed.cards.dateNote) parsed.cards.dateNote = DEFAULT_CARDS.dateNote;
-            state = parsed;
+            state = normalizeLoadedState(parsed);
             window.state = state;
-            if (!state.lastUpdated) state.lastUpdated = new Date().toISOString();
-            persistState(false); renderAll(); showToast("Данные успешно импортированы");
+            persistState(true);
+            closeModal();
+            renderAll({ resetScroll: true });
+            showToast("Данные успешно импортированы");
           } else showToast("Неверный формат файла", "error");
         } catch { showToast("Ошибка чтения JSON", "error"); }
+        ev.target.value = "";
       };
       r.readAsText(file);
     };
@@ -2650,9 +3434,13 @@
     window.renderAll = renderAll;
     window.safeEvalMath = safeEvalMath;
     window.state = state;
+    Object.defineProperty(window, "pendingDelCatIdx", {
+      get: () => pendingDelCatIdx,
+      set: v => { pendingDelCatIdx = v; }
+    });
 
     window.onload = function () {
-      renderAll();
+      renderAll({ resetScroll: true });
       initFirebase();
     };
   </script>
